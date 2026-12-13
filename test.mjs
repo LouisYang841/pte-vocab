@@ -23,18 +23,34 @@ try {
   assert.equal(await page.locator('.tile').count(),51);
   await act('open',1);
   await advance();
-  await act('mark',4); await act('mark',1); await act('mark',2); await act('mark',2);
+  const complete = () => page.evaluate(()=>{
+    for(const form of document.querySelectorAll('.answer')) {
+      form.querySelector('input').value=window.VOCABULARY[form.dataset.id-1].meaning.split('；')[0];
+      form.requestSubmit();
+    }
+  });
+  const blocked=()=>page.isDisabled('[data-act="advance"]');
+  assert(await blocked());
+  await act('skip',4);
+  await page.fill('#w1 input','积');
+  await page.click('#w1 button[type=submit]');
+  await page.fill('#w2 input',' 习惯于 ');
+  await page.press('#w2 input','Enter');
+  assert.equal(await page.locator('.ok').count(),1);
+  assert(await blocked());
   await shot('recall');
   await page.reload(); await act('open',1);
   assert.equal(await page.locator('.miss').count(),2);
-  await advance();
+  assert.equal(await page.locator('.answer').count(),22);
+  await complete(); await advance();
   assert.deepEqual(await rows(),['w1','w4']);
-  assert.equal(await page.locator('.mask').count(),0);
-  await advance(); await advance();
-  assert.equal(await page.locator('.mask').count(),25);
-  await act('mark',2); await advance();
+  assert.equal(await page.locator('.answer').count(),0);
+  await advance(); await complete(); await advance();
+  assert.equal(await page.locator('.answer').count(),25);
+  assert(await blocked());
+  await act('skip',2); await complete(); await advance();
   assert.deepEqual(await rows(),['w2']);
-  await advance(); await advance(); await advance();
+  await advance(); await complete(); await advance(); await complete(); await advance();
   await shot('result');
   await act('index');
   assert.equal(await page.locator('.passed').count(),1);

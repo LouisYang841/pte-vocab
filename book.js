@@ -48,11 +48,13 @@ const ring = '<svg class="ring" aria-hidden="true" viewBox="0 0 100 40" preserve
 const sound = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 9h4l5-5v16l-5-5H3zM15 8q4 4 0 8M18 4q8 8 0 16"/></svg>';
 function row(id, quiz=false, miss=false) {
   const w = words[id-1];
-  const tag = quiz ? 'button' : 'div';
+  const pending = quiz && !miss && !session.correct.includes(id);
+  const answer = pending ? `<form class="answer" data-id="${id}">
+    <input required maxlength="80" autocomplete="off" enterkeyhint="next" aria-label="${w.word} 的中文释义" placeholder="输入中文释义">
+    <button type="submit">核对</button></form>` : '';
   return `<div class="row ${miss?'miss':''}" id="w${id}"><span class="num">${id}</span>
-    <${tag} class="pair" ${quiz?`data-act="mark" data-n="${id}" aria-pressed="${miss}"`:''}>
-    <strong>${w.word}${miss?ring:''}</strong>${quiz && !miss ? '<span class="mask"></span>' : `<em><small>${w.pos}</small> ${w.meaning}</em>`}</${tag}>
-    <button class="sound" aria-label="朗读 ${w.word}" data-act="speak" data-n="${id}">${sound}</button></div>`;
+    <div class="pair"><strong>${w.word}${miss?ring:''}</strong>${pending ? button('skip','不会','skip',id) : `<em>${quiz&&!miss?'<b class="ok">✓</b> ':''}<small>${w.pos}</small> ${w.meaning}</em>`}</div>
+    <button class="sound" aria-label="朗读 ${w.word}" data-act="speak" data-n="${id}">${sound}</button>${answer}</div>`;
 }
 function sample() {
   const input = document.querySelector('#size');
@@ -105,32 +107,52 @@ function persist() {
 }
 function study() {
   const s=session, preview=s.phase==='preview', sweep=s.phase==='sweep';
+  s.correct ||= [];
   const prev=book.passes[page];
   view('study',`<div class="eyebrow">PAGE ${pad(page)} / ${count(data.size)} ${prev?` · 已通关 ${prev.count} 次`:''}</div>
     <h1>${sweep?`全页复测 · 第 ${s.sweeps} 次`:`第 ${s.round} 轮 · ${s.round>1?'错词':''}${phaseName(s)}`}</h1>
-    <p>${preview?'先浏览英汉对照，准备好后在页底遮住中文。':'认识就跳过，不认识就点英文圈出并查看释义。再点一次可撤销。'}</p>
+    <p>${preview?'先浏览英汉对照，准备好后在页底遮住中文。':'输入中文后按回车或核对。答中词库中的一项释义即可；答错或点「不会」会自动圈出。'}</p>
     <div class="line sticky">${button('home','‹ 目录','')}<span>${s.list.length} 词 ${preview?'':` · 已圈 <b id="marked">${s.marked.length}</b>`}</span>${button('reset','重来','')}</div>
     <div class="sheet">${s.list.map(id=>row(id,!preview,s.marked.includes(id))).join('')}</div>
-    <div class="actions">${button('advance',nextLabel())}</div>`);
+    <div class="actions"><button class="primary" data-act="advance" ${left()?'disabled':''}>${nextLabel()}</button></div>`);
+}
+function left() {
+  return session.phase==='preview'?0:session.list.length-session.marked.length-session.correct.length;
 }
 function nextLabel() {
   if (session.phase==='preview') return '遮住中文，开始回忆 →';
+  if (left()) return `还有 ${left()} 词未作答`;
   if (session.marked.length) return `预览 ${session.marked.length} 个错词 →`;
-  return session.phase==='sweep'?'全部认识，确认通关 ✓':'全部认识，开始全页复测 →';
+  return session.phase==='sweep'?'全部答对，确认通关 ✓':'全部答对，开始全页复测 →';
 }
-function mark(id) {
-  const a=session.marked, index=a.indexOf(id);
-  if (index===-1) a.push(id); else a.splice(index,1);
+const normalize = text => text.normalize('NFKC').replace(/\s+/g,'').replace(/[。.!！]+$/,'');
+function answer(id, text) {
   const el=document.querySelector('#w'+id);
-  const focus=el.contains(document.activeElement);
-  el.outerHTML=row(id,true,index===-1);
-  if (focus) document.querySelector(`#w${id} .pair`).focus({preventScroll:true});
-  document.querySelector('#marked').textContent=a.length;
-  document.querySelector('[data-act="advance"]').textContent=nextLabel();
+  if (!el?.querySelector('form')) return;
+  const target=normalize(words[id-1].meaning);
+  const ok = text && (target===text || target.split(/[;、,\/]/).includes(text));
+  (ok?session.correct:session.marked).push(id);
   persist();
+  el.outerHTML=row(id,true,!ok);
+  document.querySelector('#marked').textContent=session.marked.length;
+  const next=document.querySelector('[data-act="advance"]');
+  next.disabled=left()>0;
+  next.textContent=nextLabel();
+  const result=document.querySelector('#w'+id);
+  const input=document.querySelector(`#w${id} ~ .row input`) || document.querySelector('.answer input');
+  if (input) input.focus({preventScroll:true});
+  result.scrollIntoView({block:'center'});
 }
+app.addEventListener('submit',e=>{
+  e.preventDefault();
+  const input=e.target.querySelector('input');
+  if (!normalize(input.value)) return input.focus();
+  answer(Number(e.target.dataset.id),normalize(input.value));
+});
 function advance() {
+  if (left()) return;
   const s=session;
+  s.correct=[];
   if (s.phase==='preview') s.phase='recall';
   else if (s.marked.length) {
     s.list=s.list.filter(id=>s.marked.includes(id));
@@ -184,7 +206,7 @@ document.addEventListener('click',e=>{
       save(); home(); break;
     case 'open': openPage(n); break;
     case 'reset': if(confirm('重新开始本页？本次圈词将清除，历史通关记录保留。')) openPage(page,true); break;
-    case 'mark': mark(n); break;
+    case 'skip': answer(n,''); break;
     case 'advance': advance(); break;
     case 'speak': speak(n); break;
   }
