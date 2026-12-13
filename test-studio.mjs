@@ -91,14 +91,14 @@ try {
   await p.check('[data-keep="0"]');
   assert.match(await p.innerText('#make'),/1256 条/);
   await shot('scores');
-  await click('#make'); await p.waitForSelector('#size');
+  await click('#make'); await p.waitForSelector('#library',{state:'hidden'});
   assert.match(await p.title(),/精练 1256/);
   await click('#shelf'); await click('[data-preset="pte"] .open-book'); await act('filter'); await click('#begin');
   await click('[data-choice="1"]'); await click('[data-choice="0"]');
   await click('#returnShelf'); await act('filter'); await click('#begin');
   assert.match(await p.innerText('#library'),/第 3 /);
   await click('#partial'); assert.match(await p.innerText('#make'),/1 条/);
-  await click('#make'); await p.waitForSelector('#size'); await act('sample');
+  await click('#make'); await p.waitForSelector('#library',{state:'hidden'}); await act('sample');
   assert.equal(await p.innerText('.pair strong'),'accustom');
   await click('#ai'); await p.fill('#secret','test-only-studio-key');
   await p.fill('#endpoint','https://judge.example/v1/chat/completions'); await p.fill('#model','sample-test');
