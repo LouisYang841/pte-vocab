@@ -2,6 +2,16 @@
 const library = (() => {
   const dialog=document.querySelector('#library');
   const builtIn={id:'pte',title:'PTE Vocabulary',lang:'en-GB',words:window.VOCABULARY};
+  const presets=new Map([[builtIn.id,builtIn]]);
+  const sourceUrl='https://github.com/skywind3000/ECDICT/tree/39cfb9672c0906b63569e0453c2e6abfb9ab182a';
+  // Keep the PTE book usable even if a stale service or browser cache misses the data file.
+  if (typeof examEntries!=='undefined') {
+    for (const [id,title,mask] of [['ielts','IELTS · 雅思',1],['cet4','CET-4 · 大学英语四级',2],['cet6','CET-6 · 大学英语六级',4]]) {
+      const words=examEntries.filter(([flags])=>flags&mask)
+        .map(([,word,pos,meaning],i)=>({id:i+1,word,pos,meaning}));
+      presets.set(id,{id,title,lang:'en-GB',words,ecdict:true});
+    }
+  }
   const currentKey='yuwen-studio.active.v1';
   const progressKey=id=>`yuwen-studio.progress.v1.${id}`;
   let active=builtIn;
@@ -33,7 +43,7 @@ const library = (() => {
     let last,id;
     try {
       id=localStorage.getItem(currentKey);
-      if (id && id!=='pte') last=await storage('get',id);
+      if (id) last=presets.get(id) || await storage('get',id);
     } catch { warning.textContent='暂时无法读取上次的词书。'; }
     activate(last||builtIn);
     if (!id) shelf();
@@ -54,27 +64,40 @@ const library = (() => {
   }
   function assess(record) {
     diagnostic.run(record,{frame,shelf,create:async (values,control)=>{
-      const created={...values,id:crypto.randomUUID(),created:Date.now()};
+      const created={...values,id:crypto.randomUUID(),created:Date.now(),ecdict:!!record?.ecdict};
       await storage('add',created);
       if (dialog.open && control.isConnected) activate(created);
     }});
   }
   function addCard(record) {
     const {id,title,words}=record;
-    let summary=`${words.length} 条`;
+    const preset=presets.has(id);
+    let summary=`${words.length.toLocaleString('en-US')} 条`;
     try {
       const state=JSON.parse(localStorage.getItem(progressKey(id)));
       if (state?.size) summary+=` · 通关 ${Object.keys(state.books[state.size].passes).length}/${Math.ceil(words.length/state.size)} 页`;
     } catch {}
     const card=document.createElement('div');
     card.className='book-card'+(active.id===id?' current':'');
-    card.innerHTML=`<button class="open-book"><strong>${escapeHTML(title)}</strong><small>${summary} · ${id==='pte'?'内置':'导入'}${id===active.id?' · 当前':''}</small></button><div class="line"><button class="filter">快速筛词</button><button class="export">导出 JSON</button>${id==='pte'?'':'<button class="remove">删除</button>'}</div>`;
+    if (preset) card.dataset.preset=id;
+    card.innerHTML=`<button class="open-book"><strong>${escapeHTML(title)}</strong><small>${summary} · ${preset?'内置':'自建'}${id===active.id?' · 当前':''}</small></button><div class="line"><button class="filter">快速筛词</button><button class="export">导出 JSON</button>${preset?'':'<button class="remove">删除</button>'}</div>`;
     card.querySelector('.open-book').onclick=()=>activate(record);
     const filter=card.querySelector('.filter');
     filter.hidden=new Set(words.map(w=>w.meaning)).size<2 || new Set(words.map(w=>w.word)).size<2;
     filter.onclick=()=>assess(record);
-    card.querySelector('.export').onclick=()=>download(title+'.json',JSON.stringify({title,lang:record.lang,words},null,2),'application/json');
-    if (id!=='pte') card.querySelector('.remove').onclick=async()=>{
+    card.querySelector('.export').onclick=async()=>{
+      const out={title,lang:record.lang,words};
+      if (record.ecdict) {
+        try {
+          const response=await fetch('vendor/ECDICT-LICENSE.txt');
+          if (!response.ok) throw Error();
+          out.source=sourceUrl;
+          out.license=await response.text();
+        } catch { return error('未能加载 ECDICT 许可，请联网后重试导出。'); }
+      }
+      download(title+'.json',JSON.stringify(out,null,2),'application/json');
+    };
+    if (!preset) card.querySelector('.remove').onclick=async()=>{
       if (!confirm(`删除《${title}》及其全部本机进度？此操作无法撤销。`)) return;
       try {
         await storage('delete',id);
@@ -88,11 +111,12 @@ const library = (() => {
   async function shelf() {
     frame('我的书架',`<p>这是独立的多词书版，不影响原 PTE 版。每本书的进度和热度单独保存。词书仅保存在本浏览器，JSON 导出不含进度。</p>
       <button id="diagnose" class="wide primary">英语词汇摸底 · 约 5 分钟 →</button>
-      <button id="addBook" class="wide secondary">＋ 导入词书</button><div id="books"></div>`);
+      <button id="addBook" class="wide secondary">＋ 导入词书</button><div id="books"></div>
+      <p>雅思、四级和六级为 <a href="${sourceUrl}" target="_blank" rel="noopener">ECDICT</a> 标签选词，释义已精简，非官方完整考纲。<a href="vendor/ECDICT-LICENSE.txt" target="_blank" rel="noopener">MIT 许可</a></p>`);
     $('diagnose').onclick=()=>assess(null);
     const list=$('books');
     $('addBook').onclick=importForm;
-    addCard(builtIn);
+    presets.forEach(addCard);
     try {
       const books=await storage('getAll');
       if ($('books')===list) books.sort((a,b)=>b.created-a.created).forEach(addCard);
@@ -105,7 +129,7 @@ const library = (() => {
   async function readFile(file) {
     if (!file || file.size>5*1024*1024) throw Error('请选择 5 MB 以内的词库文件。');
     const ext=file.name.split('.').pop().toLowerCase();
-    let rows,title=file.name.replace(/\.[^.]+$/,''),lang='en-GB',fixed=false;
+    let rows,title=file.name.replace(/\.[^.]+$/,''),lang='en-GB',fixed=false,ecdict=false;
     if (ext==='xlsx') {
       try { rows=await readXlsxFile(file); } catch { throw Error('无法读取 Excel，请另存为 .xlsx 或 UTF-8 CSV。'); }
     } else if (ext==='json') {
@@ -113,6 +137,7 @@ const library = (() => {
       try { obj=JSON.parse(await file.text()); } catch { throw Error('JSON 格式不正确。'); }
       rows=Array.isArray(obj)?obj:obj?.words;
       if (!Array.isArray(rows)) throw Error('JSON 需要数组，或包含 words 数组的对象。');
+      ecdict=obj.source===sourceUrl;
       title=clean(obj.title)||title;
       lang=clean(obj.lang)||lang;
       if (rows.length && rows.every(r=>r && typeof r==='object' && !Array.isArray(r))) {
@@ -130,7 +155,7 @@ const library = (() => {
     rows=rows.filter(r=>r.some(clean));
     if (!rows.length || !rows.some(r=>r.length>=2)) throw Error('未找到两列数据，请检查题目和答案列。');
     if (rows.length>10001 || rows.some(r=>r.length>100)) throw Error('最多支持 100 列、10,000 条。');
-    return {rows,title,lang,fixed};
+    return {rows,title,lang,fixed,ecdict};
   }
   function importForm() {
     frame('导入词书',`<p>CSV / TSV（UTF-8）、Excel（.xlsx 首张表）或 JSON，最大 5 MB。至少两列：题目、答案。多项答案可用分号隔开。</p>
@@ -153,7 +178,7 @@ const library = (() => {
       } finally { source.disabled=false; source.value=''; }
     };
   }
-  function mapping({rows,title,lang,fixed}) {
+  function mapping({rows,title,lang,fixed,ecdict}) {
     const indices=detect(rows[0]);
     const cols=Math.max(...rows.map(r=>r.length));
     const fields=['question','meaning','pos'];
@@ -202,7 +227,7 @@ const library = (() => {
     $('create').onclick=async()=>{
       const name=$('title').value.trim();
       if (!name) return error('请填写词书名称。');
-      const record={id:crypto.randomUUID(),title:name,lang:$('lang').value,words:entries,created:Date.now()};
+      const record={id:crypto.randomUUID(),title:name,lang:$('lang').value,words:entries,created:Date.now(),ecdict};
       const create=$('create'); create.disabled=true;
       try {
         await storage('add',record);

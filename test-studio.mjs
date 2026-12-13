@@ -20,6 +20,30 @@ try {
   await p.goto('http://127.0.0.1:8080/studio/');
   await p.waitForSelector('#addBook');
   await shot('shelf');
+  assert.equal(await p.locator('[data-preset]').count(),4);
+  assert.equal(await p.locator('[data-preset] .remove').count(),0);
+  for (const [id,count] of [['ielts',5040],['cet4',3849],['cet6',5407]]) {
+    const card=`[data-preset="${id}"]`;
+    await click(card+' .open-book');
+    await p.reload();
+    await p.waitForSelector('#size');
+    const info=await p.evaluate(()=>{
+      const {id,words}=library.active();
+      return [id,words.length,words.every((w,i)=>w.id===i+1 && w.word && w.meaning),new Set(words.map(w=>w.word)).size];
+    });
+    assert.deepEqual(info,[id,count,true,count]);
+    await act('sample'); await act('choose');
+    assert.equal(await p.locator('.tile').count(),Math.ceil(count/25));
+    await click('#shelf');
+    await click(card+' .filter'); await click('#begin');
+    assert.equal(await p.locator('[data-choice]').count(),5);
+    await click('#returnShelf');
+  }
+  const download=p.waitForEvent('download');
+  await click('[data-preset="ielts"] .export');
+  const json=JSON.parse(await (await import('node:fs/promises')).readFile(await (await download).path(),'utf8'));
+  assert.equal(json.words.length,5040);
+  assert.match(json.license,/MIT License/);
   await click('#addBook');
   await p.setInputFiles('#source',file('terms.csv','word,meaning,pos\r\napple,苹果；苹果树,n.\r\napple,苹果；苹果树,n.\r\nsun,太阳,n.\r\nx,,n.'));
   await p.waitForSelector('#create');
@@ -49,7 +73,7 @@ try {
   p.once('dialog',d=>d.accept()); await click('.current .remove');
   await p.waitForSelector('#library',{state:'hidden'});
   await click('#shelf'); await p.waitForSelector('.remove');
-  assert.equal(await p.locator('.book-card').count(),3);
+  assert.equal(await p.locator('.book-card').count(),6);
   await shot('library');
   await p.locator('.open-book').last().click();
   await p.waitForSelector('.passed');
