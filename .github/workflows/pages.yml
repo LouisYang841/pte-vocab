@@ -48,7 +48,19 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
       - name: Prepare static files
-        run: mkdir _site && cp index.html dictation.html vocabulary.js book.js book.css _site/
+        run: |
+          mkdir _site
+          cp index.html dictation.html vocabulary.js book.js book.css _site/
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          version = os.environ['GITHUB_SHA'][:12]
+          for page in Path('_site').glob('*.html'):
+              html = page.read_text()
+              for asset in ('book.js', 'book.css', 'vocabulary.js', 'dictation.html'):
+                  html = html.replace(f'"{asset}"', f'"{asset}?v={version}"')
+              page.write_text(html)
+          PY
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
