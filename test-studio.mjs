@@ -137,8 +137,8 @@ try {
   assert.equal(await p.evaluate(()=>judge.active()),false);
   await click('#closeAI');
   await click('#tutorial'); await p.waitForSelector('#guide');
-  assert.match(await p.innerText('#guide'),/只有整页零错误才算过/);
-  assert.match(await p.innerText('#guide'),/五分钟上手/);
+  assert.match(await p.innerText('#guide'),/遮住中文也能自己说出来/);
+  assert.match(await p.innerText('#guide'),/怎么开始/);
   await shot('guide');
   await click('#guideClose'); await p.waitForSelector('#guide',{state:'hidden'});
   await click('#tutorial'); await click('#guideGo');
