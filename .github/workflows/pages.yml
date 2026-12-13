@@ -31,6 +31,7 @@ jobs:
           npm install --no-save --ignore-scripts playwright-core@1.55.0
           python3 -m http.server 8080 --bind 127.0.0.1 &
           node test.mjs
+          node test-studio.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -51,13 +52,15 @@ jobs:
         run: |
           mkdir _site
           cp index.html dictation.html vocabulary.js judge.js book.js book.css _site/
+          cp -R studio _site/studio
           python3 - <<'PY'
           import os
           from pathlib import Path
           version = os.environ['GITHUB_SHA'][:12]
-          for page in Path('_site').glob('*.html'):
+          for page in Path('_site').rglob('*.html'):
               html = page.read_text()
-              for asset in ('book.js', 'book.css', 'judge.js', 'vocabulary.js', 'dictation.html'):
+              for asset in ('book.js', 'book.css', 'judge.js', 'vocabulary.js', 'dictation.html',
+                            '../vocabulary.js', 'library.js', 'vendor/papaparse.min.js', 'vendor/read-excel-file.min.js'):
                   html = html.replace(f'"{asset}"', f'"{asset}?v={version}"')
               page.write_text(html)
           PY
