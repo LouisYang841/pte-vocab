@@ -51,24 +51,22 @@ const variants = {
   ache:['疼','疼痛','隐痛'], acknowledge:['认可','确认','承认了']
 };
 const nearMeaning = (word,text) => word==='accustom' && text==='熟悉';
+const escapeHTML = text => text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 function feedback(w,miss) {
-  const text=session.responses?.[w.id];
-  if (!text) return '';
-  const safe=text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+  const text=session.responses[w.id] || '';
+  if (!text) return '<div class="note">未作答 · 已圈出</div>';
   const custom=data.aliases?.[w.id]?.includes(text);
-  if (nearMeaning(w.word,text)) return '<div class="note">≈ 熟悉 · 近义通过。accustom 指使人习惯于，强调适应的过程；熟悉通常用 be familiar with。</div>';
-  if (!miss && !custom) return '';
-  const control=custom ? button('forget','移除此译法','alias',w.id) : /\p{Script=Han}/u.test(text) ? button('accept','也接受此译法','alias',w.id) : '';
-  return `<div class="note">${custom?'个人译法':'未匹配'}：${safe} ${control}</div>`;
+  const result=session.grades?.[w.id];
+  const label=custom?'个人译法':miss?'✗ 待复习':result?.grade==='close'?'≈ 近义通过':'✓ 正确';
+  const control=custom ? button('forget','移除此译法','alias',w.id) : miss && /\p{Script=Han}/u.test(text) ? button('accept','也接受此译法','alias',w.id) : '';
+  return `<div class="note ${miss?'bad':result?.grade==='close'?'':'good'}">${label} · ${escapeHTML(text)} ${control}${!custom && result?.comment?`<br>${escapeHTML(result.comment)}`:''}</div>`;
 }
 function row(id, quiz=false, miss=false) {
   const w = words[id-1];
-  const pending = quiz && !miss && !session.correct.includes(id);
-  const answer = pending ? `<form class="answer" data-id="${id}">
-    <input required maxlength="80" autocomplete="off" enterkeyhint="next" aria-label="${w.word} 的中文释义" placeholder="输入中文释义">
-    <button type="submit">核对</button></form>` : '';
+  const pending = quiz && !session.checked;
+  const answer = pending ? `<div class="answer"><input data-id="${id}" maxlength="80" autocomplete="off" enterkeyhint="next" aria-label="${w.word} 的中文释义" placeholder="输入中文释义" value="${escapeHTML(session.responses[id]||'')}"></div>` : '';
   return `<div class="row ${miss?'miss':''}" id="w${id}"><span class="num">${id}</span>
-    <div class="pair"><strong>${w.word}${miss?ring:''}</strong>${pending ? button('skip','不会','skip',id) : `<em>${quiz&&!miss?'<b class="ok">✓</b> ':''}<small>${w.pos}</small> ${w.meaning}</em>`}</div>
+    <div class="pair"><strong>${w.word}${miss?ring:''}</strong>${pending ? `<small>${w.pos}</small>` : `<em>${quiz&&!miss?'<b class="ok">✓</b> ':''}<small>${w.pos}</small> ${w.meaning}</em>`}</div>
     <button class="sound" aria-label="朗读 ${w.word}" data-act="speak" data-n="${id}">${sound}</button>${answer}${quiz&&!pending?feedback(w,miss):''}</div>`;
 }
 function sample() {
@@ -122,34 +120,76 @@ function persist() {
 }
 function study() {
   const s=session, preview=s.phase==='preview', sweep=s.phase==='sweep';
-  s.correct ||= [];
+  s.responses ||= {};
+  const writing=!preview && !s.checked;
+  const close=s.list.filter(id=>s.grades?.[id]?.grade==='close').length;
   const prev=book.passes[page];
   view('study',`<div class="eyebrow">PAGE ${pad(page)} / ${count(data.size)} ${prev?` · 已通关 ${prev.count} 次`:''}</div>
     <h1>${sweep?`全页复测 · 第 ${s.sweeps} 次`:`第 ${s.round} 轮 · ${s.round>1?'错词':''}${phaseName(s)}`}</h1>
-    <p>${preview?'先浏览英汉对照，准备好后在页底遮住中文。':'输入中文后按回车或核对。答出一项释义即可。未匹配时，可为这个词保存自己的译法。'}</p>
-    <div class="line sticky">${button('home','‹ 目录','')}<span>${s.list.length} 词 ${preview?'':` · 已圈 <b id="marked">${s.marked.length}</b>`}</span>${button('reset','重来','')}</div>
+    <p>${preview?'先浏览英汉对照，准备好后在页底遮住中文。':writing?'回车跳到下一词，整页填完再核对。不会可留空，提交时自动圈出。':`${s.source} · ${s.list.length-s.marked.length-close} 正确 · ${close} 近义通过 · ${s.marked.length} 待复习`}</p>
+    <div class="line sticky">${button('home','‹ 目录','')}<span id="progress">${s.list.length} 词</span>${button('reset','重来','')}</div>
     <div class="sheet">${s.list.map(id=>row(id,!preview,s.marked.includes(id))).join('')}</div>
-    <div class="actions"><button class="primary" data-act="advance" ${left()?'disabled':''}>${nextLabel()}</button></div>`);
+    <div id="problem" role="alert"></div><div class="actions">${writing?button('check','整页核对'):button('advance',nextLabel())}</div>`);
+  updateCheck();
 }
-function left() {
-  return session.phase==='preview'?0:session.list.length-session.marked.length-session.correct.length;
+function updateCheck() {
+  const check=app.querySelector('[data-act="check"]');
+  if (!check) return;
+  const filled=session.list.filter(id=>normalize(session.responses[id]||'')).length;
+  document.querySelector('#progress').textContent=`已填 ${filled} / ${session.list.length}`;
+  check.textContent=judge.active()?'AI 整页批改':'整页核对 · 本地';
 }
 function nextLabel() {
   if (session.phase==='preview') return '遮住中文，开始回忆 →';
-  if (left()) return `还有 ${left()} 词未作答`;
   if (session.marked.length) return `预览 ${session.marked.length} 个错词 →`;
   return session.phase==='sweep'?'全部答对，确认通关 ✓':'全部答对，开始全页复测 →';
 }
 const normalize = text => text.normalize('NFKC').replace(/\s+/g,'').replace(/[。.!！]+$/,'');
-function answer(id, text) {
-  const el=document.querySelector('#w'+id);
-  if (!el?.querySelector('form')) return;
-  const w=words[id-1], target=normalize(w.meaning);
-  const ok = text && (target===text || target.split(/[;、,\/]/).includes(text) ||
-    variants[w.word]?.includes(text) || nearMeaning(w.word,text) || data.aliases?.[id]?.includes(text));
-  (session.responses ||= {})[id]=text;
-  (ok?session.correct:session.marked).push(id);
-  refreshAnswer(id,ok);
+function localGrade({id,answer}) {
+  const w=words[id-1], target=normalize(w.meaning), text=normalize(answer);
+  if (target===text || target.split(/[;、,\/]/).includes(text) || variants[w.word]?.includes(text)) return {grade:'correct'};
+  if (nearMeaning(w.word,text)) return {grade:'close',comment:'accustom 强调使人习惯于，熟悉通常用 be familiar with。'};
+  return {grade:'wrong'};
+}
+app.addEventListener('input',e=>{
+  if (!e.target.matches('.answer input')) return;
+  session.responses[e.target.dataset.id]=e.target.value;
+  persist(); updateCheck();
+});
+app.addEventListener('keydown',e=>{
+  if (e.key!=='Enter' || e.isComposing || e.keyCode===229 || !e.target.matches('.answer input')) return;
+  e.preventDefault();
+  const next=e.target.closest('.row').nextElementSibling?.querySelector('input');
+  if (next) next.focus(); else e.target.blur();
+});
+async function checkPage() {
+  const s=session;
+  if (s.checked || s.phase==='preview' || app.inert) return;
+  const items=s.list.map(id=>{
+    const {word,pos,meaning}=words[id-1];
+    return {id,word,pos,meaning,answer:(s.responses[id]||'').trim()};
+  });
+  const filled=items.filter(x=>normalize(x.answer)), blanks=items.length-filled.length;
+  if (blanks && !confirm(`还有 ${blanks} 词未填，将作为错词圈出。确认提交？`)) return;
+  const ai=judge.active() && filled.length>0;
+  const problem=document.querySelector('#problem'), header=document.querySelector('header');
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),90000);
+  app.inert=header.inert=true;
+  problem.textContent=ai?'AI 正在批改整页，请稍候…':'';
+  try {
+    const grades=ai?await judge.grade(filled,controller.signal):Object.fromEntries(filled.map(x=>[x.id,localGrade(x)]));
+    s.responses=Object.fromEntries(items.map(x=>[x.id,normalize(x.answer)?x.answer:'']));
+    s.grades=grades;
+    s.marked=s.list.filter(id=>(!grades[id] || grades[id].grade==='wrong') && !data.aliases?.[id]?.includes(s.responses[id]));
+    s.checked=true;
+    s.source=ai?'AI 批改':'本地核对';
+    persist(); study();
+  } catch(err) {
+    problem.textContent=(controller.signal.aborted?'批改超时。':err instanceof TypeError?'请求失败，请检查网络、接口地址和跨域权限。':err.message)+' 答案已保留，可重试或切换到本地核对。';
+  } finally {
+    clearTimeout(timer); app.inert=header.inert=false;
+  }
 }
 function toggleAlias(id,accept) {
   const text=session.responses?.[id];
@@ -160,32 +200,15 @@ function toggleAlias(id,accept) {
     aliases.push(text);
   } else data.aliases[id]=aliases.filter(x=>x!==text);
   session.marked=session.marked.filter(n=>n!==id);
-  session.correct=session.correct.filter(n=>n!==id);
-  (accept?session.correct:session.marked).push(id);
-  refreshAnswer(id,accept);
+  if (!accept && session.grades[id]?.grade==='wrong') session.marked.push(id);
+  persist(); study();
+  document.querySelector('#w'+id).scrollIntoView({block:'center'});
 }
-function refreshAnswer(id,ok) {
-  persist();
-  document.querySelector('#w'+id).outerHTML=row(id,true,!ok);
-  document.querySelector('#marked').textContent=session.marked.length;
-  const next=document.querySelector('[data-act="advance"]');
-  next.disabled=left()>0;
-  next.textContent=nextLabel();
-  const result=document.querySelector('#w'+id);
-  const input=document.querySelector(`#w${id} ~ .row input`) || document.querySelector('.answer input');
-  if (input) input.focus({preventScroll:true});
-  result.scrollIntoView({block:'center'});
-}
-app.addEventListener('submit',e=>{
-  e.preventDefault();
-  const input=e.target.querySelector('input');
-  if (!normalize(input.value)) return input.focus();
-  answer(Number(e.target.dataset.id),normalize(input.value));
-});
 function advance() {
-  if (left()) return;
   const s=session;
-  s.correct=[];
+  if (s.phase!=='preview' && !s.checked) return;
+  s.checked=false;
+  s.grades={};
   s.responses={};
   if (s.phase==='preview') s.phase='recall';
   else if (s.marked.length) {
@@ -242,7 +265,7 @@ document.addEventListener('click',e=>{
     case 'reset': if(confirm('重新开始本页？本次圈词将清除，历史通关记录保留。')) openPage(page,true); break;
     case 'accept': toggleAlias(n,true); break;
     case 'forget': toggleAlias(n,false); break;
-    case 'skip': answer(n,''); break;
+    case 'check': checkPage(); break;
     case 'advance': advance(); break;
     case 'speak': speak(n); break;
   }
