@@ -334,4 +334,9 @@ document.addEventListener('click',e=>{
 document.addEventListener('visibilitychange',()=>{
   if (!document.hidden && screen==='home') { const y=scrollY; home(); window.scrollTo(0,y); }
 });
+const guide=document.querySelector('#guide');
+document.querySelector('#tutorial').onclick=()=>{ if (!guide.open) guide.showModal(); };
+document.querySelector('#guideClose').onclick=()=>guide.close();
+document.querySelector('#guideGo').onclick=()=>{ guide.close(); setup(); };
+document.querySelector('#guideShelf').onclick=()=>{ guide.close(); document.querySelector('#shelf').click(); };
 library.start();

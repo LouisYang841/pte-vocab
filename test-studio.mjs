@@ -135,6 +135,16 @@ try {
   await click('#forgetAI'); await p.waitForSelector('#settings',{state:'hidden'});
   await p.reload(); await click('#ai'); await p.waitForSelector('#settings');
   assert.equal(await p.evaluate(()=>judge.active()),false);
+  await click('#closeAI');
+  await click('#tutorial'); await p.waitForSelector('#guide');
+  assert.match(await p.innerText('#guide'),/只有整页零错误才算过/);
+  assert.match(await p.innerText('#guide'),/五分钟上手/);
+  await shot('guide');
+  await click('#guideClose'); await p.waitForSelector('#guide',{state:'hidden'});
+  await click('#tutorial'); await click('#guideGo');
+  assert.equal(await p.locator('#size').count(),1);
+  await click('#tutorial'); await click('#guideShelf'); await p.waitForSelector('#addBook');
+  await click('#dismiss');
   assert.equal(await p.evaluate(()=>localStorage['pte-vocab.book.v1']),original);
   assert.deepEqual(errors,[]);
 } catch(e) {
