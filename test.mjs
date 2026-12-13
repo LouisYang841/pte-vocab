@@ -36,6 +36,15 @@ async function shot(name) {
 try {
   await page.goto('http://127.0.0.1:8080/');
   await shot('setup');
+  const selected='.presets [aria-pressed=true]';
+  assert.equal(await page.innerText(selected),'25');
+  await act('preset',50);
+  assert.equal(await page.inputValue('#range'),'50');
+  assert.equal(await page.innerText(selected),'50');
+  await page.fill('#size','33');
+  assert.equal(await page.locator(selected).count(),0);
+  await page.fill('#range','25');
+  assert.equal(await page.innerText(selected),'25');
   await act('sample');
   assert.equal((await rows()).length,25);
   await act('choose');
@@ -110,7 +119,7 @@ try {
   assert.equal((await rows()).length,12);
   await page.setViewportSize({width:320,height:640});
   await startWithoutShift(); await shot('small');
-  await act('setup'); await act('preset',10); await act('sample'); await act('choose');
+  await act('setup'); await shot('small-setup'); await act('preset',10); await act('sample'); await act('choose');
   assert.equal(await page.locator('.passed').count(),0);
   await act('setup'); await act('preset',25); await act('sample'); await act('choose');
   assert.equal(await page.locator('.passed').count(),18);

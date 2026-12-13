@@ -33,16 +33,23 @@ const legend = '<div class="line key"><span>刚通关 · 热</span><div class="l
 function setup(n = data.size || 25) {
   view('setup', `<div class="eyebrow">01 / PAGE SIZE</div><h1>一页，记多少词？</h1>
     <p>先看看一整页有多长。建议从 25 个开始，留点时间给错词和全页复测。</p>
-    <div class="panel"><div class="line"><label for="size">每页词数</label><input id="size" type="number" inputmode="numeric" min="1" max="100" value="${n}"></div>
+    <div class="panel"><div id="quick-label">快捷选择 <small>· 每页词数</small></div>
+    <div class="presets" role="group" aria-labelledby="quick-label">${[10,20,25,50,100].map(x=>button('preset',x,'secondary',x)).join('')}</div>
+    <div class="line"><label for="size">自定义 <small>· 1–100 词</small></label><input id="size" type="number" inputmode="numeric" min="1" max="100" value="${n}"></div>
     <input type="range" aria-label="调整每页词数" id="range" min="1" max="100" value="${n}">
-    <div class="line">${[10,20,25,50,100].map(x=>button('preset',x,'secondary',x)).join('')}</div>
     <div class="demo" aria-hidden="true">${Array.from({length:16},(_,i)=>`<span ${style(i*2,i)}></span>`).join('')}</div>${legend}
     <small>颜色代表上次通关距今多久，不是记忆评分。</small></div>
     <div class="actions">${data.size ? button('home','返回目录','secondary'):''}${button('sample','预览真实词量 →')}</div>
     <p>不同分页方案分别保存进度，切回原词数即可恢复。拼写听写的错词本不受影响。</p>`);
   const size = document.querySelector('#size'), range = document.querySelector('#range');
-  range.oninput = () => size.value = range.value;
-  size.oninput = () => range.value = size.value;
+  size.oninput = () => {
+    range.value = size.value;
+    for (const preset of app.querySelectorAll('.presets button')) {
+      preset.setAttribute('aria-pressed',Number(preset.dataset.n) === size.valueAsNumber);
+    }
+  };
+  range.oninput = () => { size.value = range.value; size.oninput(); };
+  size.oninput();
 }
 const ring = '<svg class="ring" aria-hidden="true" viewBox="0 0 100 40" preserveAspectRatio="none"><path pathLength="1" d="M80 4 C46 -4 -2 5 2 23 S100 45 98 17 Q95 1 52 3"/></svg>';
 const sound = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 9h4l5-5v16l-5-5H3zM15 8q4 4 0 8M18 4q8 8 0 16"/></svg>';
@@ -257,7 +264,12 @@ document.addEventListener('click',e=>{
     case 'home': home(); break;
     case 'index': home(page); break;
     case 'setup': setup(n || undefined); break;
-    case 'preset': document.querySelector('#size').value=document.querySelector('#range').value=n; break;
+    case 'preset': {
+      const size = document.querySelector('#size');
+      size.value=n;
+      size.oninput();
+      break;
+    }
     case 'sample': sample(); break;
     case 'choose':
       data.size=n;
