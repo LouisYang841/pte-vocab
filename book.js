@@ -46,6 +46,21 @@ function setup(n = data.size || 25) {
 }
 const ring = '<svg class="ring" aria-hidden="true" viewBox="0 0 100 40" preserveAspectRatio="none"><path pathLength="1" d="M80 4 C46 -4 -2 5 2 23 S100 45 98 17 Q95 1 52 3"/></svg>';
 const sound = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 9h4l5-5v16l-5-5H3zM15 8q4 4 0 8M18 4q8 8 0 16"/></svg>';
+const variants = {
+  accumulate:['累积','积聚','积攒'], accustom:['使习惯','使习惯于','习惯','使适应'],
+  ache:['疼','疼痛','隐痛'], acknowledge:['认可','确认','承认了']
+};
+const nearMeaning = (word,text) => word==='accustom' && text==='熟悉';
+function feedback(w,miss) {
+  const text=session.responses?.[w.id];
+  if (!text) return '';
+  const safe=text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+  const custom=data.aliases?.[w.id]?.includes(text);
+  if (nearMeaning(w.word,text)) return '<div class="note">≈ 熟悉 · 近义通过。accustom 指使人习惯于，强调适应的过程；熟悉通常用 be familiar with。</div>';
+  if (!miss && !custom) return '';
+  const control=custom ? button('forget','移除此译法','alias',w.id) : /\p{Script=Han}/u.test(text) ? button('accept','也接受此译法','alias',w.id) : '';
+  return `<div class="note">${custom?'个人译法':'未匹配'}：${safe} ${control}</div>`;
+}
 function row(id, quiz=false, miss=false) {
   const w = words[id-1];
   const pending = quiz && !miss && !session.correct.includes(id);
@@ -54,7 +69,7 @@ function row(id, quiz=false, miss=false) {
     <button type="submit">核对</button></form>` : '';
   return `<div class="row ${miss?'miss':''}" id="w${id}"><span class="num">${id}</span>
     <div class="pair"><strong>${w.word}${miss?ring:''}</strong>${pending ? button('skip','不会','skip',id) : `<em>${quiz&&!miss?'<b class="ok">✓</b> ':''}<small>${w.pos}</small> ${w.meaning}</em>`}</div>
-    <button class="sound" aria-label="朗读 ${w.word}" data-act="speak" data-n="${id}">${sound}</button>${answer}</div>`;
+    <button class="sound" aria-label="朗读 ${w.word}" data-act="speak" data-n="${id}">${sound}</button>${answer}${quiz&&!pending?feedback(w,miss):''}</div>`;
 }
 function sample() {
   const input = document.querySelector('#size');
@@ -111,7 +126,7 @@ function study() {
   const prev=book.passes[page];
   view('study',`<div class="eyebrow">PAGE ${pad(page)} / ${count(data.size)} ${prev?` · 已通关 ${prev.count} 次`:''}</div>
     <h1>${sweep?`全页复测 · 第 ${s.sweeps} 次`:`第 ${s.round} 轮 · ${s.round>1?'错词':''}${phaseName(s)}`}</h1>
-    <p>${preview?'先浏览英汉对照，准备好后在页底遮住中文。':'输入中文后按回车或核对。答中词库中的一项释义即可；答错或点「不会」会自动圈出。'}</p>
+    <p>${preview?'先浏览英汉对照，准备好后在页底遮住中文。':'输入中文后按回车或核对。答出一项释义即可。未匹配时，可为这个词保存自己的译法。'}</p>
     <div class="line sticky">${button('home','‹ 目录','')}<span>${s.list.length} 词 ${preview?'':` · 已圈 <b id="marked">${s.marked.length}</b>`}</span>${button('reset','重来','')}</div>
     <div class="sheet">${s.list.map(id=>row(id,!preview,s.marked.includes(id))).join('')}</div>
     <div class="actions"><button class="primary" data-act="advance" ${left()?'disabled':''}>${nextLabel()}</button></div>`);
@@ -129,11 +144,29 @@ const normalize = text => text.normalize('NFKC').replace(/\s+/g,'').replace(/[�
 function answer(id, text) {
   const el=document.querySelector('#w'+id);
   if (!el?.querySelector('form')) return;
-  const target=normalize(words[id-1].meaning);
-  const ok = text && (target===text || target.split(/[;、,\/]/).includes(text));
+  const w=words[id-1], target=normalize(w.meaning);
+  const ok = text && (target===text || target.split(/[;、,\/]/).includes(text) ||
+    variants[w.word]?.includes(text) || nearMeaning(w.word,text) || data.aliases?.[id]?.includes(text));
+  (session.responses ||= {})[id]=text;
   (ok?session.correct:session.marked).push(id);
+  refreshAnswer(id,ok);
+}
+function toggleAlias(id,accept) {
+  const text=session.responses?.[id];
+  if (!text || !/\p{Script=Han}/u.test(text)) return;
+  const aliases=(data.aliases ||= {})[id] ||= [];
+  if (accept) {
+    if (!confirm(`以后「${words[id-1].word}」也接受「${text}」？仅保存到本浏览器。`)) return;
+    aliases.push(text);
+  } else data.aliases[id]=aliases.filter(x=>x!==text);
+  session.marked=session.marked.filter(n=>n!==id);
+  session.correct=session.correct.filter(n=>n!==id);
+  (accept?session.correct:session.marked).push(id);
+  refreshAnswer(id,accept);
+}
+function refreshAnswer(id,ok) {
   persist();
-  el.outerHTML=row(id,true,!ok);
+  document.querySelector('#w'+id).outerHTML=row(id,true,!ok);
   document.querySelector('#marked').textContent=session.marked.length;
   const next=document.querySelector('[data-act="advance"]');
   next.disabled=left()>0;
@@ -153,6 +186,7 @@ function advance() {
   if (left()) return;
   const s=session;
   s.correct=[];
+  s.responses={};
   if (s.phase==='preview') s.phase='recall';
   else if (s.marked.length) {
     s.list=s.list.filter(id=>s.marked.includes(id));
@@ -206,6 +240,8 @@ document.addEventListener('click',e=>{
       save(); home(); break;
     case 'open': openPage(n); break;
     case 'reset': if(confirm('重新开始本页？本次圈词将清除，历史通关记录保留。')) openPage(page,true); break;
+    case 'accept': toggleAlias(n,true); break;
+    case 'forget': toggleAlias(n,false); break;
     case 'skip': answer(n,''); break;
     case 'advance': advance(); break;
     case 'speak': speak(n); break;
