@@ -1,0 +1,19 @@
+name: Prepare presets
+on:
+  push:
+    branches: [studio-presets]
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -fsSL --retry 2 https://raw.githubusercontent.com/skywind3000/ECDICT/39cfb9672c0906b63569e0453c2e6abfb9ab182a/ecdict.csv -o ecdict.csv
+          node tools/build-presets.mjs ecdict.csv > presets.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: presets
+          path: presets.js
+          retention-days: 1
