@@ -53,6 +53,23 @@ try {
   await shot('library');
   await p.locator('.open-book').last().click();
   await p.waitForSelector('.passed');
+  await click('#shelf'); await click('#diagnose'); await click('#begin');
+  await shot('diagnostic');
+  for(let i=0;i<30;i++) await click('[data-choice="0"]');
+  assert.equal(await p.locator('.score-band').count(),6);
+  assert.match(await p.innerText('#make'),/96 条/);
+  await p.uncheck('#extend');
+  assert.match(await p.innerText('#make'),/30 条/);
+  await shot('scores');
+  await click('#make'); await p.waitForSelector('#size');
+  assert.match(await p.title(),/精练 30/);
+  await click('#shelf'); await click('.filter'); await click('#begin');
+  await click('[data-choice="1"]'); await click('[data-choice="0"]');
+  await click('#returnShelf'); await click('.filter'); await click('#begin');
+  assert.match(await p.innerText('#library'),/第 3 /);
+  await click('#partial'); assert.match(await p.innerText('#make'),/1 条/);
+  await click('#make'); await p.waitForSelector('#size'); await act('sample');
+  assert.equal(await p.innerText('.pair strong'),'accustom');
   assert.equal(await p.evaluate(()=>localStorage['pte-vocab.book.v1']),original);
   assert.deepEqual(errors,[]);
 } catch(e) {

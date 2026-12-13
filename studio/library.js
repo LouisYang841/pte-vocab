@@ -52,6 +52,13 @@ const library = (() => {
     a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   }
+  function assess(record) {
+    diagnostic.run(record,{frame,shelf,create:async (values,control)=>{
+      const created={...values,id:crypto.randomUUID(),created:Date.now()};
+      await storage('add',created);
+      if (dialog.open && control.isConnected) activate(created);
+    }});
+  }
   function addCard(record) {
     const {id,title,words}=record;
     let summary=`${words.length} 条`;
@@ -61,14 +68,18 @@ const library = (() => {
     } catch {}
     const card=document.createElement('div');
     card.className='book-card'+(active.id===id?' current':'');
-    card.innerHTML=`<button class="open-book"><strong>${escapeHTML(title)}</strong><small>${summary} · ${id==='pte'?'内置':'导入'}${id===active.id?' · 当前':''}</small></button><div class="line"><button class="export">导出 JSON</button>${id==='pte'?'':'<button class="remove">删除</button>'}</div>`;
+    card.innerHTML=`<button class="open-book"><strong>${escapeHTML(title)}</strong><small>${summary} · ${id==='pte'?'内置':'导入'}${id===active.id?' · 当前':''}</small></button><div class="line"><button class="filter">快速筛词</button><button class="export">导出 JSON</button>${id==='pte'?'':'<button class="remove">删除</button>'}</div>`;
     card.querySelector('.open-book').onclick=()=>activate(record);
+    const filter=card.querySelector('.filter');
+    filter.hidden=new Set(words.map(w=>w.meaning)).size<2 || new Set(words.map(w=>w.word)).size<2;
+    filter.onclick=()=>assess(record);
     card.querySelector('.export').onclick=()=>download(title+'.json',JSON.stringify({title,lang:record.lang,words},null,2),'application/json');
     if (id!=='pte') card.querySelector('.remove').onclick=async()=>{
       if (!confirm(`删除《${title}》及其全部本机进度？此操作无法撤销。`)) return;
       try {
         await storage('delete',id);
         localStorage.removeItem(progressKey(id));
+        localStorage.removeItem(diagnostic.key(id));
         if (active.id===id) activate(builtIn); else shelf();
       } catch { error('删除失败，请检查浏览器存储。'); }
     };
@@ -76,7 +87,9 @@ const library = (() => {
   }
   async function shelf() {
     frame('我的书架',`<p>这是独立的多词书版，不影响原 PTE 版。每本书的进度和热度单独保存。词书仅保存在本浏览器，JSON 导出不含进度。</p>
-      <button id="addBook" class="wide primary">＋ 导入词书</button><div id="books"></div>`);
+      <button id="diagnose" class="wide primary">英语词汇摸底 · 约 5 分钟 →</button>
+      <button id="addBook" class="wide secondary">＋ 导入词书</button><div id="books"></div>`);
+    $('diagnose').onclick=()=>assess(null);
     const list=$('books');
     $('addBook').onclick=importForm;
     addCard(builtIn);
