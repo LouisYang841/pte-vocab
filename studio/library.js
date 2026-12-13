@@ -13,16 +13,19 @@ const library = (() => {
     }
   }
   const currentKey='yuwen-studio.active.v1';
-  function usesUnits(id) {
-    if (!presets.has(id)) return false;
+  const suffix={original:'',units:'.units1',topics:'.topics1'};
+  function order(id) {
     try {
       const mode=localStorage.getItem('yuwen-studio.order.'+id);
-      return mode ? mode==='units' : !localStorage.getItem(`yuwen-studio.progress.v1.${id}`);
-    } catch { return true; }
+      if (Object.hasOwn(suffix,mode)) return mode;
+      if (localStorage.getItem(`yuwen-studio.progress.v1.${id}`)) return 'original';
+    } catch {}
+    return presets.has(id)?'units':'original';
   }
-  const progressKey=id=>`yuwen-studio.progress.v1.${id}${usesUnits(id)?'.units1':''}`;
-  function toggleOrder() {
-    try { localStorage.setItem('yuwen-studio.order.'+active.id,usesUnits(active.id)?'original':'units'); }
+  const progressKey=(id,mode=order(id))=>`yuwen-studio.progress.v1.${id}${suffix[mode]}`;
+  function changeOrder(mode) {
+    if (!Object.hasOwn(suffix,mode) || mode===order(active.id)) return;
+    try { localStorage.setItem('yuwen-studio.order.'+active.id,mode); }
     catch { warning.textContent='无法保存排列设置。'; return; }
     activate(active);
   }
@@ -77,12 +80,15 @@ const library = (() => {
   function assess(sample) {
     const record=active;
     diagnostic.run(record,{sample,frame,shelf:()=>dialog.close(),create:async (values,control)=>{
-      if (usesUnits(record.id)) {
+      if (order(record.id)==='units') {
         const list=values.words;
         values.words=diagnostic.units(list).map((id,i)=>({...list[id-1],id:i+1}));
       }
       const created={...values,id:crypto.randomUUID(),created:Date.now(),ecdict:!!record?.ecdict};
       await storage('add',created);
+      if (order(record.id)==='topics' && topics.groups(created).length>1) {
+        try { localStorage.setItem('yuwen-studio.order.'+created.id,'topics'); } catch {}
+      }
       if (dialog.open && control.isConnected) activate(created);
     }});
   }
@@ -92,7 +98,10 @@ const library = (() => {
     let summary=`${words.length.toLocaleString('en-US')} 条`;
     try {
       const state=JSON.parse(localStorage.getItem(progressKey(id)));
-      if (state?.size) summary+=` · 通关 ${Object.keys(state.books[state.size].passes).length}/${Math.ceil(words.length/state.size)} 页`;
+      if (state?.size) {
+        const total=order(id)==='topics'?topics.pages(record,state.size).length:Math.ceil(words.length/state.size);
+        summary+=` · 通关 ${Object.keys(state.books[state.size].passes).length}/${total} 页`;
+      }
     } catch {}
     const card=document.createElement('div');
     card.className='book-card'+(active.id===id?' current':'');
@@ -115,7 +124,8 @@ const library = (() => {
       if (!confirm(`删除《${title}》及其全部本机进度？此操作无法撤销。`)) return;
       try {
         await storage('delete',id);
-        localStorage.removeItem(progressKey(id));
+        for(const mode of Object.keys(suffix)) localStorage.removeItem(progressKey(id,mode));
+        localStorage.removeItem('yuwen-studio.order.'+id);
         localStorage.removeItem(diagnostic.key(id));
         localStorage.removeItem(diagnostic.key(id,true));
         if (active.id===id) activate(builtIn); else shelf();
@@ -251,5 +261,5 @@ const library = (() => {
   }
   document.querySelector('#shelf').onclick=shelf;
   dialog.addEventListener('close',()=>{ if (!dialog.open) dialog.replaceChildren(); });
-  return {start,active:()=>active,assess,toggleOrder,usesUnits,isPreset:id=>presets.has(id)};
+  return {start,active:()=>active,assess,changeOrder,order,isPreset:id=>presets.has(id)};
 })();

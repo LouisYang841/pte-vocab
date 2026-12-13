@@ -4,7 +4,9 @@ const app = document.querySelector('#app');
 const warning = document.querySelector('#warning');
 function loadBook(record,storageKey) {
   words=record.words;
-  pageOrder=library.usesUnits(record.id)?diagnostic.units(words):null;
+  mode=library.order(record.id);
+  topicPages=null;
+  pageOrder=mode==='topics'?topics.groups(record).flatMap(g=>g.ids):mode==='units'?diagnostic.units(words):null;
   positions=new Map(pageOrder?.map((id,index)=>[id,index+1]));
   customBook=record.id!=='pte';
   bookTitle=escapeHTML(record.title);
@@ -14,17 +16,23 @@ function loadBook(record,storageKey) {
   try { data=JSON.parse(localStorage.getItem(key)) || data; }
   catch { warning.textContent='本地记录不可用，请检查浏览器的存储权限。'; }
   book=data.books[data.size];
+  if(mode==='topics' && book) topicPages=topics.pages(record,data.size);
   page=session=null;
   home();
 }
 const pad = n => String(n).padStart(2, '0');
-const count = size => Math.ceil(words.length / size);
-const ids = p => pageOrder ? pageOrder.slice((p-1)*data.size,p*data.size) : words.slice((p-1)*data.size, p*data.size).map(w => w.id);
-let pageOrder,positions;
+const count = size => mode==='topics' ? (size===data.size && topicPages?topicPages:topics.pages(library.active(),size)).length : Math.ceil(words.length / size);
+const ids = p => topicPages ? topicPages[p-1].ids : pageOrder ? pageOrder.slice((p-1)*data.size,p*data.size) : words.slice((p-1)*data.size, p*data.size).map(w => w.id);
+let pageOrder,positions,mode,topicPages;
 function studyChoices() {
   const eligible=words.some(w=>w.meaning!==words[0].meaning) && words.some(w=>w.word!==words[0].word);
-  const order=library.isPreset(library.active().id)?`<div class="line"><b>${pageOrder?'词频单元':'原书顺序'}</b>${button('order',pageOrder?'切换到原顺序':'切换到词频单元','alias')}</div>
-    <small>${pageOrder?'按常用程度分组，组内固定混排。':'保留原书排列。'}两种排列的进度分别保存。</small>`:'';
+  const record=library.active();
+  const groups=topics.groups(record);
+  const modes=[['original','原书顺序']];
+  if(library.isPreset(record.id) || groups.length>1) modes.push(['units','词频单元']);
+  if(groups.length>1) modes.push(['topics','主题单元']);
+  const order=modes.length>1?`<div class="order-tabs" role="group" aria-label="词书排列">${modes.map(([value,label])=>`<button data-act="order" data-mode="${value}" aria-pressed="${mode===value}">${label}</button>`).join('')}</div>
+    <small>${mode==='topics'?`${groups.length} 个主题，主题内按词频排列，独立分页。自动归类仅供参考。`:pageOrder?'按常用程度分组，组内固定混排。':'保留原书排列。'}各排列的进度分别保存。</small>`:'';
   return `<div class="choices">${eligible?`<div class="actions">${button('diagnose',`本书摸底 · ${Math.min(30,words.length)} 题`)}${button('filter','逐词筛选','secondary')}</div>`:''}${order}</div>`;
 }
 const save = () => {
@@ -101,9 +109,10 @@ function sample() {
   const input = document.querySelector('#size');
   if (!input.value || !input.reportValidity()) return input.focus();
   const n = Number(input.value);
-  view('sample', `<div class="eyebrow">02 / PREVIEW</div><h1>每页 ${n} 词 · 共 ${count(n)} 页</h1>
-    <div class="line sticky"><span>第 1 页 · 词量预览</span>${button('setup','调整词数','',n)}</div>
-    <div class="sheet">${(pageOrder?.slice(0,n)||words.slice(0,n).map(w=>w.id)).map(id=>row(id)).join('')}</div>
+  const first=mode==='topics'?topics.pages(library.active(),n)[0]:null;
+  view('sample', `<div class="eyebrow">02 / PREVIEW</div><h1>每页${first?'最多':''} ${n} 词 · 共 ${count(n)} 页</h1>
+    <div class="line sticky"><span>第 1 页 · ${first?first.title:'词量预览'}</span>${button('setup','调整词数','',n)}</div>
+    <div class="sheet">${(first?.ids||pageOrder?.slice(0,n)||words.slice(0,n).map(w=>w.id)).map(id=>row(id)).join('')}</div>
     <p>这是一整页。回忆时还会循环练习错词，最后再复测全页。</p>
     <div class="actions">${button('setup','重新选择','secondary',n)}${button('choose',`确定每页 ${n} 词`,'primary',n)}</div>`);
 }
@@ -113,6 +122,7 @@ function day(time) {
   return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
 }
 function unitName(p) {
+  if(topicPages) return topicPages[p-1].title;
   const list=ids(p);
   const label=id=>diagnostic.labels[diagnostic.band(words[id-1])];
   const a=label(list[0]), b=label(list.at(-1));
@@ -127,8 +137,10 @@ function home(glow=0) {
     const days=record ? Math.max(0,today-day(record.time)) : 0;
     if (record) { done+=ids(p).length; passed++; }
     const age = !days?'今天':days===1?'昨天':`${days} 天前`;
-    return `<button id="p${p}" class="tile ${record?'passed':''} ${busy?'busy':''} ${glow===p?'ignite':''}" ${style(days,i)} data-act="open" data-n="${p}">
-      <b>${pad(p)}</b><small>${pageOrder?unitName(p):`${i*data.size+1}–${Math.min(words.length,p*data.size)}`}</small>
+    const topic=topicPages?.[i];
+    const heading=topic?.first?`<h2 class="topic-title" id="topic-${p}">${topic.title}<small>${topic.total} 词</small></h2>`:'';
+    return `${heading}<button id="p${p}" class="tile ${record?'passed':''} ${busy?'busy':''} ${glow===p?'ignite':''}" ${style(days,i)} data-act="open" data-n="${p}">
+      <b>${pad(p)}</b><small>${topic?`${topic.ids.length} 词`:pageOrder?unitName(p):`${i*data.size+1}–${Math.min(words.length,p*data.size)}`}</small>
       <span>${record?age:busy?'学习中':'未学习'}</span>${busy?'<small>继续 →</small>':''}</button>`;
   }).join('');
   const last=Object.keys(book.sessions).sort((a,b)=>book.sessions[b].updated-book.sessions[a].updated)[0];
@@ -138,7 +150,12 @@ function home(glow=0) {
     ${last?`<div class="actions">${button('open',`继续第 ${pad(last)} 页 · ${phaseName(book.sessions[last])} →`,'primary',last)}</div>`:''}
     ${studyChoices()}
     ${legend}<small>灰色未学习 · 蓝线学习中 · 仅全页复测零错误才升温</small>
+    ${topicPages?`<select id="topic-jump" aria-label="跳到主题"><option value="">跳到主题…</option>${topicPages.map((t,i)=>t.first?`<option value="${i+1}">${t.title} · ${t.total} 词</option>`:'').join('')}</select>`:''}
     <div class="grid">${tiles}</div>`);
+  if(topicPages) document.querySelector('#topic-jump').onchange=e=>{
+    document.getElementById('topic-'+e.target.value)?.scrollIntoView({block:'start'});
+    e.target.value='';
+  };
   if (glow) document.querySelector('#p'+glow).scrollIntoView({block:'center'});
 }
 const phaseName = s => ({preview:'预览',recall:'回忆',sweep:'全页复测'})[s.phase];
@@ -291,7 +308,7 @@ document.addEventListener('click',e=>{
     case 'index': home(page); break;
     case 'diagnose': library.assess(true); break;
     case 'filter': library.assess(false); break;
-    case 'order': library.toggleOrder(); break;
+    case 'order': library.changeOrder(btn.dataset.mode); break;
     case 'setup': setup(n || undefined); break;
     case 'preset': {
       const size = document.querySelector('#size');
@@ -302,6 +319,7 @@ document.addEventListener('click',e=>{
     case 'sample': sample(); break;
     case 'choose':
       data.size=n;
+      if(mode==='topics') topicPages=topics.pages(library.active(),n);
       book=data.books[n] ||= {passes:{},sessions:{}};
       save(); home(); break;
     case 'open': openPage(n); break;

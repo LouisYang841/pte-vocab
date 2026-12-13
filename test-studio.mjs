@@ -36,8 +36,30 @@ try {
     assert.equal(await p.locator('.tile').count(),Math.ceil(count/25));
     const first=await p.evaluate(()=>ids(1));
     assert.notEqual(first[0]+1,first[1]);
-    await act('order'); await p.waitForSelector('#size');
-    await act('order'); assert.deepEqual(await p.evaluate(()=>ids(1)),first);
+    await click('[data-mode="original"]'); await p.waitForSelector('#size');
+    await click('[data-mode="topics"]'); await act('sample');
+    const preview=await p.locator('.row').evaluateAll(rows=>rows.map(row=>Number(row.id.slice(1))));
+    await act('choose');
+    assert.deepEqual(await p.evaluate(()=>ids(1)),preview);
+    const coverage=await p.evaluate(()=>{
+      const seen=topicPages.flatMap(t=>t.ids);
+      return [seen.length,new Set(seen).size,topicPages.every(t=>t.ids.length<=25 && t.ids.length>0 && t.ids.every(id=>topicGroups[t.title].includes(words[id-1].word.toLowerCase())))];
+    });
+    assert.deepEqual(coverage,[count,count,true]);
+    assert.equal(await p.locator('.topic-title').count(),26);
+    if(id==='ielts') {
+      await shot('topics');
+      await p.selectOption('#topic-jump',{index:3});
+      assert(await p.locator('.topic-title').nth(2).evaluate(h=>h.getBoundingClientRect().top<100));
+      await p.locator('.tile').first().click(); await act('advance');
+      await p.locator('.answer input').first().fill('测试');
+      await p.reload(); await p.waitForSelector('.busy');
+      await p.locator('.busy').first().click();
+      assert.equal(await p.locator('.answer input').first().inputValue(),'测试');
+      await act('home');
+    }
+    await click('[data-mode="units"]'); assert.deepEqual(await p.evaluate(()=>ids(1)),first);
+    assert.equal(await p.locator('.busy').count(),0);
     await act('filter'); await click('#begin');
     assert.equal(await p.locator('[data-choice]').count(),5);
     await click('#returnShelf'); await click('#shelf');
@@ -81,6 +103,7 @@ try {
   await p.locator('.open-book').last().click();
   await p.waitForSelector('.passed');
   await click('#shelf'); await click('[data-preset="pte"] .open-book');
+  await click('[data-mode="topics"]');
   await act('diagnose'); await click('#begin');
   await shot('diagnostic');
   const answers=await p.evaluate(()=>JSON.parse(localStorage[diagnostic.key('pte',true)]).order.map(id=>diagnostic.band(words[id-1])===0?id:0));
@@ -93,6 +116,7 @@ try {
   await shot('scores');
   await click('#make'); await p.waitForSelector('#library',{state:'hidden'});
   assert.match(await p.title(),/精练 1256/);
+  assert.equal(await p.getAttribute('[data-mode="topics"]','aria-pressed'),'true');
   await click('#shelf'); await click('[data-preset="pte"] .open-book'); await act('filter'); await click('#begin');
   await click('[data-choice="1"]'); await click('[data-choice="0"]');
   await click('#returnShelf'); await act('filter'); await click('#begin');
