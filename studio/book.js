@@ -4,6 +4,8 @@ const app = document.querySelector('#app');
 const warning = document.querySelector('#warning');
 function loadBook(record,storageKey) {
   words=record.words;
+  pageOrder=library.usesUnits(record.id)?diagnostic.units(words):null;
+  positions=new Map(pageOrder?.map((id,index)=>[id,index+1]));
   customBook=record.id!=='pte';
   bookTitle=escapeHTML(record.title);
   document.title=`余温 · ${record.title}`;
@@ -17,7 +19,14 @@ function loadBook(record,storageKey) {
 }
 const pad = n => String(n).padStart(2, '0');
 const count = size => Math.ceil(words.length / size);
-const ids = p => words.slice((p-1)*data.size, p*data.size).map(w => w.id);
+const ids = p => pageOrder ? pageOrder.slice((p-1)*data.size,p*data.size) : words.slice((p-1)*data.size, p*data.size).map(w => w.id);
+let pageOrder,positions;
+function studyChoices() {
+  const eligible=words.some(w=>w.meaning!==words[0].meaning) && words.some(w=>w.word!==words[0].word);
+  const order=library.isPreset(library.active().id)?`<div class="line"><b>${pageOrder?'词频单元':'原书顺序'}</b>${button('order',pageOrder?'切换到原顺序':'切换到词频单元','alias')}</div>
+    <small>${pageOrder?'按常用程度分组，组内固定混排。':'保留原书排列。'}两种排列的进度分别保存。</small>`:'';
+  return `<div class="choices">${eligible?`<div class="actions">${button('diagnose',`本书摸底 · ${Math.min(30,words.length)} 题`)}${button('filter','逐词筛选','secondary')}</div>`:''}${order}</div>`;
+}
 const save = () => {
   try { localStorage.setItem(key, JSON.stringify(data)); }
   catch { warning.textContent = '无法保存记录，关闭网页后本次进度可能丢失。'; }
@@ -40,7 +49,8 @@ const style = (d,i) => `style="--t:${tone(d)};--delay:${Math.min(i,24)*18}ms"`;
 const legend = '<div class="line key"><span>刚通关 · 热</span><div class="legend"></div><span>30 天以上 · 冷</span></div>';
 function setup(n = data.size || Math.min(25,words.length)) {
   view('setup', `<div class="eyebrow">${bookTitle} · ${words.length} 条</div><h1>一页，记多少词？</h1>
-    <p>先预览一页，留点时间给错词和全页复测。点左上角「书架」切换或导入词书。</p>
+    ${studyChoices()}
+    <p>可先筛掉熟词，也可以直接选择每页词数，预览后开练。</p>
     <div class="panel"><div id="quick-label">快捷选择 <small>· 每页词数</small></div>
     <div class="presets" role="group" aria-labelledby="quick-label">${[10,20,25,50,100].map(x=>button('preset',x,'secondary',x)).join('')}</div>
     <div class="line"><label for="size">自定义 <small>· 1–100 词</small></label><input id="size" type="number" inputmode="numeric" min="1" max="100" value="${n}"></div>
@@ -83,7 +93,7 @@ function row(id, quiz=false, miss=false) {
   const meaning = `<small>${escapeHTML(w.pos)}</small> ${escapeHTML(w.meaning)}`;
   // Keep the translation's wrapping as a size reference, even on narrow screens.
   const cell = pending ? `<div class="answer"><em aria-hidden="true">${meaning}</em><input data-id="${id}" maxlength="300" autocomplete="off" enterkeyhint="next" aria-label="${term} 的答案" placeholder="${customBook?'输入答案':'中文释义'}" value="${escapeHTML(session.responses[id]||'')}"></div>` : `<em>${quiz&&!miss?'<b class="ok">✓</b> ':''}${meaning}</em>`;
-  return `<div class="row ${miss?'miss':''}" id="w${id}"><span class="num">${id}</span>
+  return `<div class="row ${miss?'miss':''}" id="w${id}"><span class="num">${positions.get(id)??id}</span>
     <div class="pair"><strong>${term}${miss?ring:''}</strong>${cell}</div>
     <button class="sound" ${library.active().lang==='off'?'hidden':''} aria-label="朗读 ${term}" data-act="speak" data-n="${id}">${sound}</button>${quiz&&!pending?feedback(w,miss):''}</div>`;
 }
@@ -93,7 +103,7 @@ function sample() {
   const n = Number(input.value);
   view('sample', `<div class="eyebrow">02 / PREVIEW</div><h1>每页 ${n} 词 · 共 ${count(n)} 页</h1>
     <div class="line sticky"><span>第 1 页 · 词量预览</span>${button('setup','调整词数','',n)}</div>
-    <div class="sheet">${words.slice(0,n).map(w=>row(w.id)).join('')}</div>
+    <div class="sheet">${(pageOrder?.slice(0,n)||words.slice(0,n).map(w=>w.id)).map(id=>row(id)).join('')}</div>
     <p>这是一整页。回忆时还会循环练习错词，最后再复测全页。</p>
     <div class="actions">${button('setup','重新选择','secondary',n)}${button('choose',`确定每页 ${n} 词`,'primary',n)}</div>`);
 }
@@ -101,6 +111,12 @@ function sample() {
 function day(time) {
   const d = new Date(time);
   return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
+}
+function unitName(p) {
+  const list=ids(p);
+  const label=id=>diagnostic.labels[diagnostic.band(words[id-1])];
+  const a=label(list[0]), b=label(list.at(-1));
+  return a===b?a:`${a}→${b}`;
 }
 function home(glow=0) {
   if (!book) return setup();
@@ -112,7 +128,7 @@ function home(glow=0) {
     if (record) { done+=ids(p).length; passed++; }
     const age = !days?'今天':days===1?'昨天':`${days} 天前`;
     return `<button id="p${p}" class="tile ${record?'passed':''} ${busy?'busy':''} ${glow===p?'ignite':''}" ${style(days,i)} data-act="open" data-n="${p}">
-      <b>${pad(p)}</b><small>${i*data.size+1}–${Math.min(words.length,p*data.size)}</small>
+      <b>${pad(p)}</b><small>${pageOrder?unitName(p):`${i*data.size+1}–${Math.min(words.length,p*data.size)}`}</small>
       <span>${record?age:busy?'学习中':'未学习'}</span>${busy?'<small>继续 →</small>':''}</button>`;
   }).join('');
   const last=Object.keys(book.sessions).sort((a,b)=>book.sessions[b].updated-book.sessions[a].updated)[0];
@@ -120,6 +136,7 @@ function home(glow=0) {
     <div class="line"><p>已通关 ${passed} / ${total} 页</p><p>${done} / ${words.length} 词</p></div>
     <div class="track"><i style="width:${100*done/words.length}%"></i></div>
     ${last?`<div class="actions">${button('open',`继续第 ${pad(last)} 页 · ${phaseName(book.sessions[last])} →`,'primary',last)}</div>`:''}
+    ${studyChoices()}
     ${legend}<small>灰色未学习 · 蓝线学习中 · 仅全页复测零错误才升温</small>
     <div class="grid">${tiles}</div>`);
   if (glow) document.querySelector('#p'+glow).scrollIntoView({block:'center'});
@@ -142,7 +159,7 @@ function study() {
   const writing=!preview && !s.checked;
   const close=s.list.filter(id=>s.grades?.[id]?.grade==='close').length;
   const prev=book.passes[page];
-  view('study',`<div class="eyebrow">${bookTitle} · PAGE ${pad(page)} / ${count(data.size)} ${prev?` · 已通关 ${prev.count} 次`:''}</div>
+  view('study',`<div class="eyebrow">${bookTitle} · ${pageOrder?unitName(page)+' · ':''}PAGE ${pad(page)} / ${count(data.size)} ${prev?` · 已通关 ${prev.count} 次`:''}</div>
     <h1>${sweep?`全页复测 · 第 ${s.sweeps} 次`:`第 ${s.round} 轮 · ${s.round>1?'错词':''}${phaseName(s)}`}</h1>
     <p class="study-tip">${preview?'先浏览题目和答案，准备好后在页底开始回忆。':writing?'回车跳到下一词，整页填完再核对。留空会自动圈出。':`${s.source} · ${s.list.length-s.marked.length-close} 正确 · ${close} 近义通过 · ${s.marked.length} 待复习`}</p>
     <div class="line sticky">${button('home','‹ 目录','')}<span id="progress">${s.list.length} 词</span>${button('reset','重来','')}</div>
@@ -272,6 +289,9 @@ document.addEventListener('click',e=>{
   switch(btn.dataset.act) {
     case 'home': home(); break;
     case 'index': home(page); break;
+    case 'diagnose': library.assess(true); break;
+    case 'filter': library.assess(false); break;
+    case 'order': library.toggleOrder(); break;
     case 'setup': setup(n || undefined); break;
     case 'preset': {
       const size = document.querySelector('#size');

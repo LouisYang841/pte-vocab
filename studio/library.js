@@ -13,7 +13,19 @@ const library = (() => {
     }
   }
   const currentKey='yuwen-studio.active.v1';
-  const progressKey=id=>`yuwen-studio.progress.v1.${id}`;
+  function usesUnits(id) {
+    if (!presets.has(id)) return false;
+    try {
+      const mode=localStorage.getItem('yuwen-studio.order.'+id);
+      return mode ? mode==='units' : !localStorage.getItem(`yuwen-studio.progress.v1.${id}`);
+    } catch { return true; }
+  }
+  const progressKey=id=>`yuwen-studio.progress.v1.${id}${usesUnits(id)?'.units1':''}`;
+  function toggleOrder() {
+    try { localStorage.setItem('yuwen-studio.order.'+active.id,usesUnits(active.id)?'original':'units'); }
+    catch { warning.textContent='无法保存排列设置。'; return; }
+    activate(active);
+  }
   let active=builtIn;
   const $=id=>dialog.querySelector('#'+id);
   const clean=x=>typeof x==='string'||typeof x==='number'?String(x).trim():'';
@@ -62,8 +74,13 @@ const library = (() => {
     a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   }
-  function assess(record) {
-    diagnostic.run(record,{frame,shelf,create:async (values,control)=>{
+  function assess(sample) {
+    const record=active;
+    diagnostic.run(record,{sample,frame,shelf:()=>dialog.close(),create:async (values,control)=>{
+      if (usesUnits(record.id)) {
+        const list=values.words;
+        values.words=diagnostic.units(list).map((id,i)=>({...list[id-1],id:i+1}));
+      }
       const created={...values,id:crypto.randomUUID(),created:Date.now(),ecdict:!!record?.ecdict};
       await storage('add',created);
       if (dialog.open && control.isConnected) activate(created);
@@ -80,11 +97,8 @@ const library = (() => {
     const card=document.createElement('div');
     card.className='book-card'+(active.id===id?' current':'');
     if (preset) card.dataset.preset=id;
-    card.innerHTML=`<button class="open-book"><strong>${escapeHTML(title)}</strong><small>${summary} · ${preset?'内置':'自建'}${id===active.id?' · 当前':''}</small></button><div class="line"><button class="filter">快速筛词</button><button class="export">导出 JSON</button>${preset?'':'<button class="remove">删除</button>'}</div>`;
+    card.innerHTML=`<button class="open-book"><strong>${escapeHTML(title)}</strong><small>${summary} · ${preset?'内置':'自建'}${id===active.id?' · 当前':''}</small></button><div class="line"><button class="export">导出 JSON</button>${preset?'':'<button class="remove">删除</button>'}</div>`;
     card.querySelector('.open-book').onclick=()=>activate(record);
-    const filter=card.querySelector('.filter');
-    filter.hidden=new Set(words.map(w=>w.meaning)).size<2 || new Set(words.map(w=>w.word)).size<2;
-    filter.onclick=()=>assess(record);
     card.querySelector('.export').onclick=async()=>{
       const out={title,lang:record.lang,words};
       if (record.ecdict) {
@@ -103,6 +117,7 @@ const library = (() => {
         await storage('delete',id);
         localStorage.removeItem(progressKey(id));
         localStorage.removeItem(diagnostic.key(id));
+        localStorage.removeItem(diagnostic.key(id,true));
         if (active.id===id) activate(builtIn); else shelf();
       } catch { error('删除失败，请检查浏览器存储。'); }
     };
@@ -110,10 +125,9 @@ const library = (() => {
   }
   async function shelf() {
     frame('我的书架',`<p>这是独立的多词书版，不影响原 PTE 版。每本书的进度和热度单独保存。词书仅保存在本浏览器，JSON 导出不含进度。</p>
-      <button id="diagnose" class="wide primary">英语词汇摸底 · 约 5 分钟 →</button>
-      <button id="addBook" class="wide secondary">＋ 导入词书</button><div id="books"></div>
+      <p>先选一本书，再按本书词汇摸底，或直接开始学习。</p>
+      <button id="addBook" class="wide primary">＋ 导入词书</button><div id="books"></div>
       <p>雅思、四级和六级为 <a href="${sourceUrl}" target="_blank" rel="noopener">ECDICT</a> 标签选词，释义已精简，非官方完整考纲。<a href="vendor/ECDICT-LICENSE.txt" target="_blank" rel="noopener">MIT 许可</a></p>`);
-    $('diagnose').onclick=()=>assess(null);
     const list=$('books');
     $('addBook').onclick=importForm;
     presets.forEach(addCard);
@@ -237,5 +251,5 @@ const library = (() => {
   }
   document.querySelector('#shelf').onclick=shelf;
   dialog.addEventListener('close',()=>{ if (!dialog.open) dialog.replaceChildren(); });
-  return {start,active:()=>active};
+  return {start,active:()=>active,assess,toggleOrder,usesUnits,isPreset:id=>presets.has(id)};
 })();

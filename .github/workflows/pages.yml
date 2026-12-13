@@ -60,7 +60,7 @@ jobs:
           for page in Path('_site').rglob('*.html'):
               html = page.read_text()
               for asset in ('book.js', 'book.css', 'judge.js', 'vocabulary.js', 'dictation.html',
-                            '../vocabulary.js', 'library.js', 'diagnostic.js', 'presets.js', 'vendor/papaparse.min.js', 'vendor/read-excel-file.min.js'):
+                            '../vocabulary.js', 'library.js', 'diagnostic.js', 'ranks.js', 'presets.js', 'vendor/papaparse.min.js', 'vendor/read-excel-file.min.js'):
                   html = html.replace(f'"{asset}"', f'"{asset}?v={version}"')
               page.write_text(html)
           PY
