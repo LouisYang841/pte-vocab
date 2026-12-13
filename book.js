@@ -30,8 +30,7 @@ function tone(days) {
 }
 const style = (d,i) => `style="--t:${tone(d)};--delay:${Math.min(i,24)*18}ms"`;
 const legend = '<div class="line key"><span>刚通关 · 热</span><div class="legend"></div><span>30 天以上 · 冷</span></div>';
-function setup() {
-  const n = data.size || 25;
+function setup(n = data.size || 25) {
   view('setup', `<div class="eyebrow">01 / PAGE SIZE</div><h1>一页，记多少词？</h1>
     <p>先看看一整页有多长。建议从 25 个开始，留点时间给错词和全页复测。</p>
     <div class="panel"><div class="line"><label for="size">每页词数</label><input id="size" type="number" inputmode="numeric" min="1" max="100" value="${n}"></div>
@@ -60,10 +59,10 @@ function sample() {
   if (!input.value || !input.reportValidity()) return input.focus();
   const n = Number(input.value);
   view('sample', `<div class="eyebrow">02 / PREVIEW</div><h1>每页 ${n} 词 · 共 ${count(n)} 页</h1>
-    <div class="line sticky"><span>第 1 页 · 词量预览</span>${button('setup','调整词数','')}</div>
+    <div class="line sticky"><span>第 1 页 · 词量预览</span>${button('setup','调整词数','',n)}</div>
     <div class="sheet">${words.slice(0,n).map(w=>row(w.id)).join('')}</div>
     <p>这是一整页。回忆时还会循环练习错词，最后再复测全页。</p>
-    <div class="actions">${button('setup','重新选择','secondary')}${button('choose',`确定每页 ${n} 词`,'primary',n)}</div>`);
+    <div class="actions">${button('setup','重新选择','secondary',n)}${button('choose',`确定每页 ${n} 词`,'primary',n)}</div>`);
 }
 // Calendar days, independent of daylight saving changes.
 function day(time) {
@@ -176,7 +175,7 @@ document.addEventListener('click',e=>{
   switch(btn.dataset.act) {
     case 'home': home(); break;
     case 'index': home(page); break;
-    case 'setup': setup(); break;
+    case 'setup': setup(n || undefined); break;
     case 'preset': document.querySelector('#size').value=document.querySelector('#range').value=n; break;
     case 'sample': sample(); break;
     case 'choose':

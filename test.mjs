@@ -12,6 +12,7 @@ async function shot(name) {
   await page.waitForTimeout(650);
   await page.screenshot({path:`screenshots/${name}.png`});
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('.tile,.pair,.row,header,button')].filter(el=>el.scrollWidth>el.clientWidth+1 && !el.classList.contains('miss')).map(el=>el.textContent)),[]);
 }
 try {
   await page.goto('http://127.0.0.1:8080/');
@@ -49,7 +50,7 @@ try {
   await shot('small');
   await act('setup'); await act('preset',10); await act('sample'); await act('choose');
   assert.equal(await page.locator('.passed').count(),0);
-  await act('setup'); await act('sample'); await act('choose');
+  await act('setup'); await act('preset',25); await act('sample'); await act('choose');
   assert.equal(await page.locator('.passed').count(),18);
   assert.deepEqual(errors,[]);
 } finally { await browser.close(); }
