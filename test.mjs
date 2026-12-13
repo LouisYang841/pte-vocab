@@ -14,6 +14,19 @@ const complete=()=>page.evaluate(()=>{
     input.dispatchEvent(new Event('input',{bubbles:true}));
   }
 });
+async function startWithoutShift() {
+  const positions=()=>page.locator('.row strong,.num,.sound').evaluateAll(els=>els.map(el=>{
+    const {x,y}=el.getBoundingClientRect(); return [x,y+scrollY];
+  }));
+  const before=await positions();
+  await advance();
+  assert.deepEqual(await positions(),before);
+  assert(await page.locator('.row').evaluateAll(rows=>rows.every(row=>{
+    const word=row.querySelector('strong').getBoundingClientRect();
+    const input=row.querySelector('input').getBoundingClientRect();
+    return input.left>=word.right && Math.abs(input.top+input.height/2-word.top-word.height/2)<1;
+  })));
+}
 async function shot(name) {
   await page.waitForTimeout(650);
   await page.screenshot({path:`screenshots/${name}.png`});
@@ -28,7 +41,7 @@ try {
   await act('choose');
   assert.equal(await page.locator('.tile').count(),51);
   await act('open',1);
-  await advance();
+  await startWithoutShift();
   await page.fill('#w1 input','积');
   await page.press('#w1 input','Enter');
   assert(await page.locator('#w2 input').evaluate(x=>x===document.activeElement));
@@ -96,7 +109,7 @@ try {
   await act('open',51);
   assert.equal((await rows()).length,12);
   await page.setViewportSize({width:320,height:640});
-  await advance(); await shot('small');
+  await startWithoutShift(); await shot('small');
   await act('setup'); await act('preset',10); await act('sample'); await act('choose');
   assert.equal(await page.locator('.passed').count(),0);
   await act('setup'); await act('preset',25); await act('sample'); await act('choose');

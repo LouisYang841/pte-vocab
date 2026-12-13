@@ -64,10 +64,12 @@ function feedback(w,miss) {
 function row(id, quiz=false, miss=false) {
   const w = words[id-1];
   const pending = quiz && !session.checked;
-  const answer = pending ? `<div class="answer"><input data-id="${id}" maxlength="80" autocomplete="off" enterkeyhint="next" aria-label="${w.word} 的中文释义" placeholder="输入中文释义" value="${escapeHTML(session.responses[id]||'')}"></div>` : '';
+  const meaning = `<small>${w.pos}</small> ${w.meaning}`;
+  // Keep the translation's wrapping as a size reference, even on narrow screens.
+  const cell = pending ? `<div class="answer"><em aria-hidden="true">${meaning}</em><input data-id="${id}" maxlength="80" autocomplete="off" enterkeyhint="next" aria-label="${w.word} 的中文释义" placeholder="中文释义" value="${escapeHTML(session.responses[id]||'')}"></div>` : `<em>${quiz&&!miss?'<b class="ok">✓</b> ':''}${meaning}</em>`;
   return `<div class="row ${miss?'miss':''}" id="w${id}"><span class="num">${id}</span>
-    <div class="pair"><strong>${w.word}${miss?ring:''}</strong>${pending ? `<small>${w.pos}</small>` : `<em>${quiz&&!miss?'<b class="ok">✓</b> ':''}<small>${w.pos}</small> ${w.meaning}</em>`}</div>
-    <button class="sound" aria-label="朗读 ${w.word}" data-act="speak" data-n="${id}">${sound}</button>${answer}${quiz&&!pending?feedback(w,miss):''}</div>`;
+    <div class="pair"><strong>${w.word}${miss?ring:''}</strong>${cell}</div>
+    <button class="sound" aria-label="朗读 ${w.word}" data-act="speak" data-n="${id}">${sound}</button>${quiz&&!pending?feedback(w,miss):''}</div>`;
 }
 function sample() {
   const input = document.querySelector('#size');
@@ -126,7 +128,7 @@ function study() {
   const prev=book.passes[page];
   view('study',`<div class="eyebrow">PAGE ${pad(page)} / ${count(data.size)} ${prev?` · 已通关 ${prev.count} 次`:''}</div>
     <h1>${sweep?`全页复测 · 第 ${s.sweeps} 次`:`第 ${s.round} 轮 · ${s.round>1?'错词':''}${phaseName(s)}`}</h1>
-    <p>${preview?'先浏览英汉对照，准备好后在页底遮住中文。':writing?'回车跳到下一词，整页填完再核对。不会可留空，提交时自动圈出。':`${s.source} · ${s.list.length-s.marked.length-close} 正确 · ${close} 近义通过 · ${s.marked.length} 待复习`}</p>
+    <p class="study-tip">${preview?'先浏览英汉对照，准备好后在页底遮住中文。':writing?'回车跳到下一词，整页填完再核对。留空会自动圈出。':`${s.source} · ${s.list.length-s.marked.length-close} 正确 · ${close} 近义通过 · ${s.marked.length} 待复习`}</p>
     <div class="line sticky">${button('home','‹ 目录','')}<span id="progress">${s.list.length} 词</span>${button('reset','重来','')}</div>
     <div class="sheet">${s.list.map(id=>row(id,!preview,s.marked.includes(id))).join('')}</div>
     <div id="problem" role="alert"></div><div class="actions">${writing?button('check','整页核对'):button('advance',nextLabel())}</div>`);
