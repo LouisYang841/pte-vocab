@@ -1,19 +1,21 @@
-name: Prepare presets
+name: Prepare topic vectors
 on:
   push:
     branches: [studio-presets]
 permissions:
   contents: read
 jobs:
-  prepare:
+  vectorize:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: |
-          curl -fsSL --retry 2 https://raw.githubusercontent.com/skywind3000/ECDICT/39cfb9672c0906b63569e0453c2e6abfb9ab182a/ecdict.csv -o ecdict.csv
-          node tools/build-ranks.mjs ecdict.csv > ranks.js
+          python -m pip install --quiet onnxruntime tokenizers numpy
+          curl -fLsS --retry 2 https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/onnx/model_quantized.onnx -o model.onnx
+          curl -fLsS --retry 2 https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/tokenizer.json -o tokenizer.json
+          python tools/vectorize.py
       - uses: actions/upload-artifact@v4
         with:
-          name: ranks
-          path: ranks.js
+          name: vectors
+          path: vectors.json
           retention-days: 1
