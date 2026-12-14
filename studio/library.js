@@ -22,7 +22,23 @@ const library = (() => {
     } catch {}
     return presets.has(id)?'units':'original';
   }
-  const progressKey=(id,mode=order(id))=>`yuwen-studio.progress.v1.${id}${suffix[mode]}`;
+  const directionKey=id=>'yuwen-studio.direction.'+id;
+  function bilingual(record) {
+    if(presets.has(record.id)) return true;
+    const sample=record.words.slice(0,20);
+    return record.lang.startsWith('en') && sample.filter(w=>/[a-z]/i.test(w.word) && !/\p{Script=Han}/u.test(w.word) && /\p{Script=Han}/u.test(w.meaning)).length>sample.length/2;
+  }
+  function reverse(record) {
+    if(!bilingual(record)) return false;
+    try { return localStorage.getItem(directionKey(record.id))!=='forward'; } catch { return true; }
+  }
+  function changeDirection(value) {
+    if (!bilingual(active) || reverse(active)===(value==='reverse')) return;
+    try { localStorage.setItem(directionKey(active.id),value); }
+    catch { warning.textContent='无法保存学习方向。'; return; }
+    activate(active);
+  }
+  const progressKey=(record,mode=order(record.id),rev=reverse(record))=>`yuwen-studio.progress.v1.${record.id}${suffix[mode]}${rev?'.zh-en':''}`;
   function changeOrder(mode) {
     if (!Object.hasOwn(suffix,mode) || mode===order(active.id)) return;
     try { localStorage.setItem('yuwen-studio.order.'+active.id,mode); }
@@ -52,7 +68,7 @@ const library = (() => {
     active=record;
     try { localStorage.setItem(currentKey,record.id); } catch {}
     if (dialog.open) dialog.close();
-    loadBook(record,progressKey(record.id));
+    loadBook(record,progressKey(record));
   }
   async function start() {
     let last,id;
@@ -79,13 +95,16 @@ const library = (() => {
   }
   function assess(sample) {
     const record=active;
-    diagnostic.run(record,{sample,frame,shelf:()=>dialog.close(),create:async (values,control)=>{
+    diagnostic.run(record,{sample,reverse:reverse(record),frame,shelf:()=>dialog.close(),create:async (values,control)=>{
       if (order(record.id)==='units') {
         const list=values.words;
         values.words=diagnostic.units(list).map((id,i)=>({...list[id-1],id:i+1}));
       }
       const created={...values,id:crypto.randomUUID(),created:Date.now(),ecdict:!!record?.ecdict};
       await storage('add',created);
+      if(bilingual(record)) {
+        try { localStorage.setItem(directionKey(created.id),reverse(record)?'reverse':'forward'); } catch {}
+      }
       if (order(record.id)==='topics' && topics.groups(created).length>1) {
         try { localStorage.setItem('yuwen-studio.order.'+created.id,'topics'); } catch {}
       }
@@ -97,7 +116,7 @@ const library = (() => {
     const preset=presets.has(id);
     let summary=`${words.length.toLocaleString('en-US')} 条`;
     try {
-      const state=JSON.parse(localStorage.getItem(progressKey(id)));
+      const state=JSON.parse(localStorage.getItem(progressKey(record)));
       if (state?.size) {
         const total=order(id)==='topics'?topics.pages(record,state.size).length:Math.ceil(words.length/state.size);
         summary+=` · 通关 ${Object.keys(state.books[state.size].passes).length}/${total} 页`;
@@ -124,10 +143,13 @@ const library = (() => {
       if (!confirm(`删除《${title}》及其全部本机进度？此操作无法撤销。`)) return;
       try {
         await storage('delete',id);
-        for(const mode of Object.keys(suffix)) localStorage.removeItem(progressKey(id,mode));
+        for(const rev of [true,false]) {
+          for(const mode of Object.keys(suffix)) localStorage.removeItem(progressKey(record,mode,rev));
+          localStorage.removeItem(diagnostic.key(id,false,rev));
+          localStorage.removeItem(diagnostic.key(id,true,rev));
+        }
+        localStorage.removeItem(directionKey(id));
         localStorage.removeItem('yuwen-studio.order.'+id);
-        localStorage.removeItem(diagnostic.key(id));
-        localStorage.removeItem(diagnostic.key(id,true));
         if (active.id===id) activate(builtIn); else shelf();
       } catch { error('删除失败，请检查浏览器存储。'); }
     };
@@ -261,5 +283,5 @@ const library = (() => {
   }
   document.querySelector('#shelf').onclick=shelf;
   dialog.addEventListener('close',()=>{ if (!dialog.open) dialog.replaceChildren(); });
-  return {start,active:()=>active,assess,changeOrder,order,isPreset:id=>presets.has(id)};
+  return {start,active:()=>active,assess,changeOrder,order,bilingual,reverse,changeDirection,isPreset:id=>presets.has(id)};
 })();

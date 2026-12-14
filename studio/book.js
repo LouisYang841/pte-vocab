@@ -1,9 +1,10 @@
 'use strict';
-let words, key, data, book, page, session, screen, customBook, bookTitle;
+let words, key, data, book, page, session, screen, customBook, bookTitle, reverse;
 const app = document.querySelector('#app');
 const warning = document.querySelector('#warning');
 function loadBook(record,storageKey) {
   words=record.words;
+  reverse=library.reverse(record);
   mode=library.order(record.id);
   topicPages=null;
   pageOrder=mode==='topics'?topics.groups(record).flatMap(g=>g.ids):mode==='units'?diagnostic.units(words):null;
@@ -33,7 +34,8 @@ function studyChoices() {
   if(groups.length>1) modes.push(['topics','主题单元']);
   const order=modes.length>1?`<div class="order-tabs" role="group" aria-label="词书排列">${modes.map(([value,label])=>`<button data-act="order" data-mode="${value}" aria-pressed="${mode===value}">${label}</button>`).join('')}</div>
     <small>${mode==='topics'?`${groups.length} 个主题，主题内按词频排列，独立分页。自动归类仅供参考。`:pageOrder?'按常用程度分组，组内固定混排。':'保留原书排列。'}各排列的进度分别保存。</small>`:'';
-  return `<div class="choices">${eligible?`<div class="actions">${button('diagnose',`本书摸底 · ${Math.min(30,words.length)} 题`)}${button('filter','逐词筛选','secondary')}</div>`:''}${order}</div>`;
+  const directions=library.bilingual(record)?`<div class="order-tabs" role="group" aria-label="学习方向"><button data-act="direction" data-dir="reverse" aria-pressed="${reverse}">看中写英</button><button data-act="direction" data-dir="forward" aria-pressed="${!reverse}">看英写中</button></div><small>两个方向分别保存进度。旧记录在「看英写中」。</small>`:'';
+  return `<div class="choices">${directions}${eligible?`<div class="actions">${button('diagnose',`本书摸底 · ${Math.min(30,words.length)} 题`)}${button('filter','逐词筛选','secondary')}</div>`:''}${order}</div>`;
 }
 const save = () => {
   try { localStorage.setItem(key, JSON.stringify(data)); }
@@ -97,13 +99,14 @@ function feedback(w,miss) {
 function row(id, quiz=false, miss=false) {
   const w = words[id-1];
   const pending = quiz && !session.checked;
-  const term=escapeHTML(w.word);
-  const meaning = `<small>${escapeHTML(w.pos)}</small> ${escapeHTML(w.meaning)}`;
+  const term=escapeHTML(reverse?w.meaning:w.word);
+  const pos=`<small>${escapeHTML(w.pos)}</small>`;
+  const meaning=reverse?escapeHTML(w.word):`${pos} ${escapeHTML(w.meaning)}`;
   // Keep the translation's wrapping as a size reference, even on narrow screens.
-  const cell = pending ? `<div class="answer"><em aria-hidden="true">${meaning}</em><input data-id="${id}" maxlength="300" autocomplete="off" enterkeyhint="next" aria-label="${term} 的答案" placeholder="${customBook?'输入答案':'中文释义'}" value="${escapeHTML(session.responses[id]||'')}"></div>` : `<em>${quiz&&!miss?'<b class="ok">✓</b> ':''}${meaning}</em>`;
+  const cell = pending ? `<div class="answer"><em aria-hidden="true">${meaning}</em><input data-id="${id}" maxlength="300" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" ${reverse?'lang="en"':''} enterkeyhint="next" aria-label="${term} 的答案" placeholder="${reverse?'英文拼写':customBook?'输入答案':'中文释义'}" value="${escapeHTML(session.responses[id]||'')}"></div>` : `<em>${quiz&&!miss?'<b class="ok">✓</b> ':''}${meaning}</em>`;
   return `<div class="row ${miss?'miss':''}" id="w${id}"><span class="num">${positions.get(id)??id}</span>
-    <div class="pair"><strong>${term}${miss?ring:''}</strong>${cell}</div>
-    <button class="sound" ${library.active().lang==='off'?'hidden':''} aria-label="朗读 ${term}" data-act="speak" data-n="${id}">${sound}</button>${quiz&&!pending?feedback(w,miss):''}</div>`;
+    <div class="pair"><strong>${reverse?pos+' ':''}${term}${miss?ring:''}</strong>${cell}</div>
+    ${reverse&&pending?'':`<button class="sound" ${library.active().lang==='off'?'hidden':''} aria-label="朗读 ${escapeHTML(w.word)}" data-act="speak" data-n="${id}">${sound}</button>`}${quiz&&!pending?feedback(w,miss):''}</div>`;
 }
 function sample() {
   const input = document.querySelector('#size');
@@ -174,11 +177,12 @@ function study() {
   const s=session, preview=s.phase==='preview', sweep=s.phase==='sweep';
   s.responses ||= {};
   const writing=!preview && !s.checked;
+  if(reverse && writing) window.speechSynthesis?.cancel();
   const close=s.list.filter(id=>s.grades?.[id]?.grade==='close').length;
   const prev=book.passes[page];
   view('study',`<div class="eyebrow">${bookTitle} · ${pageOrder?unitName(page)+' · ':''}PAGE ${pad(page)} / ${count(data.size)} ${prev?` · 已通关 ${prev.count} 次`:''}</div>
     <h1>${sweep?`全页复测 · 第 ${s.sweeps} 次`:`第 ${s.round} 轮 · ${s.round>1?'错词':''}${phaseName(s)}`}</h1>
-    <p class="study-tip">${preview?'先浏览题目和答案，准备好后在页底开始回忆。':writing?'回车跳到下一词，整页填完再核对。留空会自动圈出。':`${s.source} · ${s.list.length-s.marked.length-close} 正确 · ${close} 近义通过 · ${s.marked.length} 待复习`}</p>
+    <p class="study-tip">${preview?(reverse?'先看中文和英文拼写，准备好后遮住英文。':'先浏览题目和答案，准备好后在页底开始回忆。'):writing?(reverse?'看中文，写英文。回车换行，留空自动圈出。':'回车跳到下一词，整页填完再核对。留空会自动圈出。'):`${s.source} · ${s.list.length-s.marked.length-close} 正确 · ${close} 近义通过 · ${s.marked.length} 待复习`}</p>
     <div class="line sticky">${button('home','‹ 目录','')}<span id="progress">${s.list.length} 词</span>${button('reset','重来','')}</div>
     <div class="sheet">${s.list.map(id=>row(id,!preview,s.marked.includes(id))).join('')}</div>
     <div id="problem" role="alert"></div><div class="actions">${writing?button('check','整页核对'):button('advance',nextLabel())}</div>`);
@@ -192,13 +196,16 @@ function updateCheck() {
   check.textContent=judge.active()?'AI 整页批改':'整页核对 · 本地';
 }
 function nextLabel() {
-  if (session.phase==='preview') return '遮住答案，开始回忆 →';
+  if (session.phase==='preview') return reverse?'遮住英文，开始拼写 →':'遮住答案，开始回忆 →';
   if (session.marked.length) return `预览 ${session.marked.length} 个错词 →`;
   return session.phase==='sweep'?'全部答对，确认通关 ✓':'全部答对，开始全页复测 →';
 }
 const normalize = text => text.normalize('NFKC').replace(/\s+/g,'').replace(/[。.!！]+$/,'');
+const spelling=text=>text.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ').replace(/[’‘]/g,"'");
 function localGrade({id,answer}) {
-  const w=words[id-1], target=normalize(w.meaning), text=normalize(answer);
+  const w=words[id-1];
+  if(reverse) return {grade:spelling(w.word).split(/\s*;\s*/).includes(spelling(answer))?'correct':'wrong'};
+  const target=normalize(w.meaning), text=normalize(answer);
   if (target===text || target.split(customBook?/[;、]/:/[;、,\/]/).includes(text) || (!customBook && variants[w.word]?.includes(text))) return {grade:'correct'};
   if (!customBook && nearMeaning(w.word,text)) return {grade:'close',comment:'accustom 强调使人习惯于，熟悉通常用 be familiar with。'};
   return {grade:'wrong'};
@@ -219,7 +226,7 @@ async function checkPage() {
   if (s.checked || s.phase==='preview' || app.inert) return;
   const items=s.list.map(id=>{
     const {word,pos,meaning}=words[id-1];
-    return {id,word,pos,meaning,answer:(s.responses[id]||'').trim()};
+    return {id,word:reverse?meaning:word,pos,meaning:reverse?word:meaning,answer:(s.responses[id]||'').trim()};
   });
   const filled=items.filter(x=>normalize(x.answer)), blanks=items.length-filled.length;
   if (blanks && !confirm(`还有 ${blanks} 词未填，将作为错词圈出。确认提交？`)) return;
@@ -230,7 +237,7 @@ async function checkPage() {
   app.inert=header.inert=true;
   problem.textContent=ai?'AI 正在批改整页，请稍候…':'';
   try {
-    const grades=ai?await judge.grade(filled,controller.signal):Object.fromEntries(filled.map(x=>[x.id,localGrade(x)]));
+    const grades=ai?await judge.grade(filled,controller.signal,reverse):Object.fromEntries(filled.map(x=>[x.id,localGrade(x)]));
     s.responses=Object.fromEntries(items.map(x=>[x.id,normalize(x.answer)?x.answer:'']));
     s.grades=grades;
     s.marked=s.list.filter(id=>(!grades[id] || grades[id].grade==='wrong') && !data.aliases?.[id]?.includes(s.responses[id]));
@@ -248,7 +255,7 @@ function toggleAlias(id,accept) {
   if (!text || !/[\p{L}\p{N}]/u.test(text)) return;
   const aliases=(data.aliases ||= {})[id] ||= [];
   if (accept) {
-    if (!confirm(`以后「${words[id-1].word}」也接受「${text}」？仅保存到本浏览器。`)) return;
+    if (!confirm(`以后「${reverse?words[id-1].meaning:words[id-1].word}」也接受「${text}」？仅保存到本浏览器。`)) return;
     aliases.push(text);
   } else data.aliases[id]=aliases.filter(x=>x!==text);
   session.marked=session.marked.filter(n=>n!==id);
@@ -308,6 +315,7 @@ document.addEventListener('click',e=>{
     case 'index': home(page); break;
     case 'diagnose': library.assess(true); break;
     case 'filter': library.assess(false); break;
+    case 'direction': library.changeDirection(btn.dataset.dir); break;
     case 'order': library.changeOrder(btn.dataset.mode); break;
     case 'setup': setup(n || undefined); break;
     case 'preset': {

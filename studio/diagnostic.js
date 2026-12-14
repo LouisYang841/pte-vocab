@@ -24,15 +24,15 @@ const diagnostic=(()=>{
     }
     return arr;
   }
-  const key=(id,sample=false)=>`yuwen-studio.${sample?'sample':'screen'}.v1.${id}`;
-  function run(source,{sample,frame,shelf,create}) {
+  const key=(id,sample=false,reverse=false)=>`yuwen-studio.${sample?'sample':'screen'}.v1.${id}${reverse?'.zh-en':''}`;
+  function run(source,{sample,reverse,frame,shelf,create}) {
     const root=document.querySelector('#library');
     const find=id=>root.querySelector('#'+id);
     const words=source.words, title=sample?'本书摸底':'逐词筛选';
     const groups=labels.map(()=>[]);
     for(const w of words) groups[band(w)].push(w);
     const ranked=source.lang.startsWith('en') && groups.slice(0,5).some(g=>g.length>=6);
-    const storageKey=key(source.id,sample);
+    const storageKey=key(source.id,sample,reverse);
     let state;
     try { state=JSON.parse(localStorage.getItem(storageKey)); } catch {}
     function save() {
@@ -73,11 +73,11 @@ const diagnostic=(()=>{
           if(!options.some(o=>o.word===w.word || o.meaning===w.meaning)) options.push(w);
         }
       }
-      if(options.length===1) options.push(words.find(w=>w.meaning!==target.meaning));
+      if(options.length===1) options.push(words.find(w=>reverse?w.word!==target.word:w.meaning!==target.meaning));
       frame(title,`<div class="line key"><span>第 ${i+1} / ${total} 题</span><span>自动保存</span></div>
         <div class="track"><i style="width:${100*i/total}%"></i></div>
-        <h1 class="prompt">${escapeHTML(target.word)} <small>${escapeHTML(target.pos||'')}</small></h1>
-        <div class="options">${shuffle(options).map(w=>`<button data-choice="${w.id}">${escapeHTML(w.meaning)}</button>`).join('')}<button data-choice="0">不知道</button></div>
+        <h1 class="prompt">${escapeHTML(reverse?target.meaning:target.word)} <small>${escapeHTML(target.pos||'')}</small></h1>
+        <div class="options">${shuffle(options).map(w=>`<button data-choice="${w.id}">${escapeHTML(reverse?w.word:w.meaning)}</button>`).join('')}<button data-choice="0">不知道</button></div>
         <div class="line"><button id="returnShelf">保存并退出</button>${!sample&&i?'<button id="partial">查看已答结果</button>':''}</div>`);
       root.querySelectorAll('[data-choice]').forEach(btn=>btn.onclick=()=>{
         if(state.answers.length!==i) return;

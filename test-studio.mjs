@@ -25,6 +25,7 @@ try {
   for (const [id,count] of [['ielts',5040],['cet4',3849],['cet6',5407]]) {
     const card=`[data-preset="${id}"]`;
     await click(card+' .open-book');
+    assert.equal(await p.getAttribute('[data-dir=reverse]','aria-pressed'),'true');
     await p.reload();
     await p.waitForSelector('#size');
     const info=await p.evaluate(()=>{
@@ -75,7 +76,22 @@ try {
   assert.match(await p.innerText('#summary'),/2 条/);
   await shot('preview');
   await click('#create'); await act('sample'); await act('choose'); await act('open');
+  assert.match(await p.innerText('#w1 strong'),/苹果/);
+  assert.equal(await p.innerText('#w1 em'),'apple');
+  const before=await p.locator('#w2 strong').boundingBox();
   await act('advance');
+  assert.deepEqual(await p.locator('#w2 strong').boundingBox(),before);
+  assert.equal(await p.locator('.sound').count(),0);
+  await p.fill('#w1 input','aple'); await p.fill('#w2 input','sun'); await act('check');
+  assert.equal(await p.locator('.miss').count(),1);
+  await act('advance'); await act('advance');
+  assert.equal(await p.locator('.answer input').count(),1);
+  await p.fill('#w1 input',' APPLE '); await act('check'); await act('advance');
+  await p.fill('#w1 input','apple'); await p.fill('#w2 input','sun'); await act('check'); await act('advance');
+  await act('index'); await click('[data-dir=forward]');
+  await act('sample'); await act('choose');
+  assert.equal(await p.locator('.passed').count(),0);
+  await act('open'); await act('advance');
   for(let i=0;i<2;i++) {
     await p.fill('#w1 input','苹果树'); await p.fill('#w2 input','太阳');
     await act('check'); await act('advance');
@@ -106,7 +122,7 @@ try {
   await click('[data-mode="topics"]');
   await act('diagnose'); await click('#begin');
   await shot('diagnostic');
-  const answers=await p.evaluate(()=>JSON.parse(localStorage[diagnostic.key('pte',true)]).order.map(id=>diagnostic.band(words[id-1])===0?id:0));
+  const answers=await p.evaluate(()=>JSON.parse(localStorage[diagnostic.key('pte',true,true)]).order.map(id=>diagnostic.band(words[id-1])===0?id:0));
   assert.equal(answers.filter(Boolean).length,6);
   for(const id of answers) await click(`[data-choice="${id}"]`);
   assert.equal(await p.locator('.tier').count(),6);
@@ -123,12 +139,23 @@ try {
   assert.match(await p.innerText('#library'),/第 3 /);
   await click('#partial'); assert.match(await p.innerText('#make'),/1 条/);
   await click('#make'); await p.waitForSelector('#library',{state:'hidden'}); await act('sample');
-  assert.equal(await p.innerText('.pair strong'),'accustom');
+  assert.match(await p.innerText('.pair strong'),/习惯于/);
+  assert.equal(await p.innerText('.pair em'),'accustom');
   await click('#ai'); await p.fill('#secret','test-only-studio-key');
   await p.fill('#endpoint','https://judge.example/v1/chat/completions'); await p.fill('#model','sample-test');
   await p.check('#remember'); await click('#enable'); await p.waitForSelector('#settings',{state:'hidden'});
   await p.reload(); await p.waitForFunction(()=>judge.active());
   assert(!await p.evaluate(()=>JSON.stringify(localStorage).includes('test-only-studio-key')));
+  let sent;
+  await p.route('https://judge.example/**',async route=>{
+    sent=route.request().postDataJSON().messages;
+    await route.fulfill({json:{choices:[{message:{content:JSON.stringify({results:[{id:1,grade:'correct'}]})}}]}});
+  });
+  await act('sample'); await act('choose'); await act('open'); await act('advance');
+  await p.fill('.answer input','accustom'); await act('check'); await p.waitForSelector('.ok');
+  assert.match(sent[0].content,/看中文写英文/);
+  const [item]=JSON.parse(sent[1].content);
+  assert.equal(item.word,'习惯于'); assert.equal(item.meaning,'accustom');
   await click('#ai'); assert.equal(await p.inputValue('#model'),'sample-test');
   await p.fill('#endpoint','https://other.example/'); await click('#enable');
   assert(await p.innerText('#configError'));
